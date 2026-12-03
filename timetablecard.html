@@ -256,7 +256,7 @@
 <body>
   <header>
     <div class="brand">
-      <span>🎤 アイドルフェス・プロデューサー</span>
+      <span>🎤 アイドルフェス・プロデューサーv2</span>
       <span class="brand-badge">PROTOTYPE</span>
     </div>
     <div class="top-controls">
@@ -275,6 +275,25 @@
   <main id="app"></main>
 
   <script>
+function showDebug(msg) {
+  let box = document.getElementById("debug-err");
+  if (!box) {
+    box = document.createElement("pre");
+    box.id = "debug-err";
+    box.style.cssText = "background:#2a1220;color:#ffd6e0;padding:10px;margin:12px;border-radius:8px;white-space:pre-wrap;font-size:12px;";
+    document.body.prepend(box);
+  }
+  box.textContent += msg + "\n";
+}
+
+window.onerror = (message, source, lineno, colno, error) => {
+  showDebug(`[onerror] ${message} (line:${lineno}) ${error?.stack || ""}`);
+};
+
+window.addEventListener("unhandledrejection", (e) => {
+  showDebug(`[promise] ${e.reason}`);
+});
+
 window.addEventListener("error", (e) => {
   const box = document.getElementById("debug-err") || (() => {
     const pre = document.createElement("pre");
@@ -427,6 +446,7 @@ window.addEventListener("error", (e) => {
     }
 
     function initGame() {
+showDebug("initGame 実行");
       const count = Number(document.getElementById("playerCountSelect")?.value || 3);
       const trend = shuffle(MASTER_DATA.trends)[0];
       const idolPool = shuffle(MASTER_DATA.idols);
