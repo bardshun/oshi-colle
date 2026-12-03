@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>アイドルフェス・プロデューサー（プロトタイプ2）</title>
+  <title>アイドルフェス・プロデューサー（プロトタイプ３）</title>
   <style>
     :root {
       --bg: #0f0d16;
@@ -481,16 +481,18 @@ window.addEventListener("error", (e) => {
         activePlayer: 0,
         passScreen: false,
         trend,
+        players, // ← state に players を持たせる場合
         idolDeck: idolPool,
         groupDeck,
         auctionPool: [],
-        auctionPicks: {}, // playerId -> groupId | null
+        auctionPicks: {},
         auctionIndex: 0,
         logs: [`フェーズ1開始：本日のトレンドは「${trend.name}」です。`]
       };
 
       prepareAuctionPool();
       render();
+
     }
 
     function addLog(msg) {
@@ -570,7 +572,6 @@ window.addEventListener("error", (e) => {
     // =========================================================================
     // フェーズ4：グループ獲得（初期3枚 ＋ 公開競り）
     // =========================================================================
-    function prepareAuctionPool() {
       const need = Math.max(state.players.length + 1, 4);
       const pool = [];
       for (let i = 0; i < need; i++) {
