@@ -592,6 +592,7 @@ showDebug("initGame 実行");
     // =========================================================================
     // フェーズ4：グループ獲得（初期3枚 ＋ 公開競り）
     // =========================================================================
+    function prepareAuctionPool() {
       const need = Math.max(state.players.length + 1, 4);
       const pool = [];
       for (let i = 0; i < need; i++) {
