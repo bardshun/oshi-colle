@@ -275,6 +275,17 @@
   <main id="app"></main>
 
   <script>
+window.addEventListener("error", (e) => {
+  const box = document.getElementById("debug-err") || (() => {
+    const pre = document.createElement("pre");
+    pre.id = "debug-err";
+    pre.style.cssText = "background:#3b0d18;color:#ffb3c1;padding:12px;margin:12px;border-radius:8px;white-space:pre-wrap;font-size:12px;";
+    document.body.prepend(pre);
+    return pre;
+  })();
+  box.textContent += `[ERROR] ${e.message} (line: ${e.lineno})\n`;
+});
+
     // =========================================================================
     // ★ 本番データ差し替えポイント（MASTER_DATA）
     // 今後、外部JSONや既存アプリのデータと差し替える際は、このオブジェクトを
