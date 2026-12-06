@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.4 MASTER SYNC</span>
+      <span class="brand-badge">v4.5 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1254,21 +1254,25 @@
       }
     }
 
-    // [NEW] 現在の枠のサイコロを停止してスコアを確定し、次枠または自動送りへ進める
+    // [MODIFIED] 現在のプレイヤーの現在枠ラウンド（slotRound）のサイコロを停止・確定する
     function stopCurrentSlotDice() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || !rev.isSpinning) return;
 
       const p = state.players[rev.playerIdx];
-      const slotDetail = p.result.slotDetails[rev.slotIdx];
+      const slotDetail = p.result.slotDetails[rev.slotRound];
+      if (!rev.revealedByPlayer[p.id]) {
+        rev.revealedByPlayer[p.id] = [];
+      }
+      if (slotDetail) {
+        rev.revealedByPlayer[p.id].push(slotDetail);
+      }
       rev.isSpinning = false;
-      rev.revealedCount = rev.slotIdx + 1;
 
       console.log("[stopCurrentSlotDice] 枠確定:", {
         player: p.name,
-        slotNo: slotDetail?.slotNo,
-        bestDie: slotDetail?.bestDie,
-        slotScore: slotDetail?.slotScore,
+        slotRound: rev.slotRound + 1,
+        slotScore: slotDetail?.slotScore ?? 0,
         autoMode: rev.autoMode
       });
 
@@ -1278,7 +1282,7 @@
       render();
     }
 
-    // [NEW] 確定済みの枠を次へ進める（全枠終了時は次プレイヤーまたは全体結果へ）
+    // [MODIFIED] 各プレイヤーの同枠（1枠目→2枠目…）を順に確定し、全員終わったら次の枠へ進める
     function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll) return;
@@ -1288,34 +1292,36 @@
         return;
       }
 
-      const p = state.players[rev.playerIdx];
-      const totalSlots = p.result.slotDetails.length;
+      const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
 
-      if (rev.slotIdx + 1 < totalSlots) {
-        rev.slotIdx += 1;
-        rev.isSpinning = true;
-        rev.spinFaces = Array.from({ length: 3 }, () => rollDie());
-        console.log("[advanceLiveRevealStep] 次枠公開:", { player: p.name, nextSlotIdx: rev.slotIdx });
+      // 同じ枠ラウンド内で次のプレイヤーへ
+      if (rev.playerIdx + 1 < state.players.length) {
+        rev.playerIdx += 1;
+        const nextP = state.players[rev.playerIdx];
+        const nextSlot = nextP.result.slotDetails[rev.slotRound];
+        rev.isSpinning = Boolean(nextSlot);
+        rev.spinFaces = Array.from({ length: nextSlot?.diceCount || 1 }, () => rollDie());
+        console.log("[advanceLiveRevealStep] 同枠・次プレイヤー:", {
+          slotRound: rev.slotRound + 1,
+          nextPlayer: nextP.name,
+          hasSlot: Boolean(nextSlot)
+        });
         if (rev.autoMode) scheduleAutoAdvance();
         render();
         return;
       }
 
-      if (rev.playerIdx + 1 < state.players.length) {
-        rev.playerIdx += 1;
-        rev.slotIdx = 0;
-        const nextP = state.players[rev.playerIdx];
-        if (nextP.result.slotDetails.length === 0) {
-          rev.revealedCount = 0;
-          rev.isSpinning = false;
-          if (rev.autoMode) scheduleAutoAdvance();
-        } else {
-          rev.revealedCount = 0;
-          rev.isSpinning = true;
-          rev.spinFaces = Array.from({ length: 3 }, () => rollDie());
-          if (rev.autoMode) scheduleAutoAdvance();
-        }
-        console.log("[advanceLiveRevealStep] 次プレイヤー公開:", { nextPlayer: nextP.name });
+      // 全プレイヤーの現枠が完了したら次の枠へ
+      if (rev.slotRound + 1 < maxSlots) {
+        rev.slotRound += 1;
+        rev.playerIdx = 0;
+        const firstP = state.players[0];
+        const firstSlot = firstP.result.slotDetails[rev.slotRound];
+        rev.isSpinning = Boolean(firstSlot);
+        rev.spinFaces = Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie());
+        addLog(`第${rev.slotRound + 1}枠のサイコロ公開へ進みます。`);
+        console.log("[advanceLiveRevealStep] 次の枠へ進行:", { nextSlotRound: rev.slotRound + 1 });
+        if (rev.autoMode) scheduleAutoAdvance();
         render();
         return;
       }
@@ -1323,7 +1329,7 @@
       rev.finishedAll = true;
       rev.isSpinning = false;
       stopDiceSpinTicker();
-      addLog("全プレイヤーのタイムテーブル公開が完了しました！");
+      addLog("全枠のサイコロ確定が完了し、最終結果を表示しました！");
       render();
     }
 
@@ -1360,7 +1366,8 @@
       }, delay);
     }
 
-    // [MODIFIED] スコア算出後に1枠ずつのサイコロ演出状態（liveReveal）を初期化
+    
+    // [MODIFIED] 1枠目から各プレイヤー順に回す liveReveal 状態に初期化
     function runLivePerformance() {
       stopDiceSpinTicker();
 
@@ -1465,25 +1472,28 @@
         });
       }
 
-      const firstHasSlots = state.players[0]?.result?.slotDetails?.length > 0;
+      const revealedByPlayer = {};
+      state.players.forEach((pl) => {
+        revealedByPlayer[pl.id] = [];
+      });
+
+      const firstSlot = state.players[0]?.result?.slotDetails?.[0];
       state.liveReveal = {
+        slotRound: 0,
         playerIdx: 0,
-        slotIdx: 0,
-        revealedCount: 0,
-        isSpinning: Boolean(firstHasSlots),
-        spinFaces: Array.from({ length: 3 }, () => rollDie()),
+        revealedByPlayer,
+        isSpinning: Boolean(firstSlot),
+        spinFaces: Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie()),
         autoMode: false,
         finishedAll: false
       };
 
       state.phase = 5;
       state.passScreen = false;
-      addLog("ライブ開演！1枠ずつサイコロで公開を開始します。");
+      addLog("ライブ開演！第1枠から各プレイヤー順にサイコロを回します。");
       startDiceSpinTicker();
       render();
     }
-
-
 
     // =========================================================================
     // 描画（Render）
@@ -2077,67 +2087,89 @@
     }
 
 
-    // [MODIFIED] 1枠ずつのサイコロ回転・停止・自動送り切替、および終了後のベンチ控え手札公開に対応
+        // [MODIFIED] 1枠目→2枠目と枠ごとに各プレイヤー順で確定し、横プレイヤー×縦確定カードのグリッドを表示
     function renderPhase5() {
       const rev = state.liveReveal;
-      const headingText = state.isSoloMode ? "📊 1人用スコア試算・結果" : "🎤 ライブ開演・ステージ公開";
+      const headingText = state.isSoloMode ? "📊 1人用スコア試算・ダイス公開" : "🎤 ライブ開演・枠ごとサイコロ公開";
 
       if (rev && !rev.finishedAll) {
         const currentP = state.players[rev.playerIdx];
-        const r = currentP.result;
-        const currentSlot = r.slotDetails[rev.slotIdx];
+        const currentSlot = currentP.result.slotDetails[rev.slotRound];
         const spinningDice = currentSlot
           ? rev.spinFaces.slice(0, currentSlot.diceCount)
           : [];
+        const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
 
         return `
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">${headingText} — ${currentP.name}（${rev.playerIdx + 1}/${state.players.length}人目）</h2>
+              <h2 class="card-title">${headingText} — 第${rev.slotRound + 1}/${maxSlots}枠：${currentP.name}</h2>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button class="${rev.autoMode ? "active-pill" : ""}" onclick="enableLiveAutoMode()">
                   ${rev.autoMode ? "⏩ 自動送りモード中" : "⏩ 以降は自動送りに切替"}
                 </button>
                 ${currentSlot ? (
                   rev.isSpinning
-                    ? `<button class="primary" onclick="stopCurrentSlotDice()">🎲 サイコロを止めて確定！</button>`
-                    : `<button class="primary" onclick="advanceLiveRevealStep()">次の枠へ進む →</button>`
+                    ? `<button class="primary" onclick="stopCurrentSlotDice()">🎲 サイコロを止めて第${rev.slotRound + 1}枠を確定！</button>`
+                    : `<button class="primary" onclick="advanceLiveRevealStep()">次の手番へ進む →</button>`
                 ) : `
-                  <button class="primary" onclick="advanceLiveRevealStep()">次へ進む →</button>
+                  <button class="primary" onclick="advanceLiveRevealStep()">（この枠なし）次へ進む →</button>
                 `}
               </div>
             </div>
 
             ${currentSlot ? `
-              <div class="item-card" style="padding:16px; margin-bottom:14px; border-color:var(--accent);">
+              <div class="item-card" style="padding:16px; margin-bottom:16px; border-color:var(--accent);">
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                   <div>
-                    <span class="tag">公開中：第${currentSlot.slotNo}枠</span>
+                    <span class="tag">第${rev.slotRound + 1}枠 / ${currentP.name}</span>
                     <strong style="font-size:1.1rem; margin-left:6px;">${currentSlot.label}</strong>
                     <span class="tag attr-${currentSlot.attr}">${ATTR_LABEL[currentSlot.attr]}</span>
                   </div>
                   <div style="font-size:1.05rem; font-weight:700;">
                     ${rev.isSpinning
-                      ? `🎲 回転中... [${spinningDice.join(" / ")}]`
+                      ? `<span id="live-dice-faces">🎲 回転中... [${spinningDice.join(" / ")}]</span>`
                       : `確定：出目 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong> ＝ <span class="ok">${currentSlot.slotScore}pt</span>`}
                   </div>
                 </div>
               </div>
-            ` : `<div class="muted" style="margin-bottom:14px;">（このプレイヤーの配置枠はありません）</div>`}
+            ` : `
+              <div class="item-card" style="padding:14px; margin-bottom:16px;">
+                <div class="muted">${currentP.name} の第${rev.slotRound + 1}枠にはカードが配置されていません。「次へ進む」で進めます。</div>
+              </div>
+            `}
 
-            <h3 class="card-title" style="margin-bottom:8px;">確定済みの枠（${rev.revealedCount}/${r.slotDetails.length}枠）</h3>
-            <div style="display:grid; gap:6px; font-size:0.85rem;">
-              ${r.slotDetails.slice(0, rev.revealedCount).map((s) => `
-                <div style="background:rgba(255,255,255,0.03); padding:6px 10px; border-radius:8px;">
-                  <strong>第${s.slotNo}枠：${s.label}</strong>
-                  <span class="tag attr-${s.attr}">${ATTR_LABEL[s.attr]}</span>
-                  → ダイス [${s.rolls.join(", ")}] 採用 <strong>${s.bestDie}</strong>
-                  ＋ 規模固定 <strong>${s.sizeBaseFixed}</strong>
-                  ＋ スキル <strong>${s.skillFixedBonus}</strong>
-                  ＋ 推し <strong>${s.oshiGroupBonus}</strong>
-                  ＝ <strong>${s.slotScore}pt</strong>
-                </div>
-              `).join("")}
+            <h3 class="card-title" style="margin-bottom:8px;">確定済みの枠カード（横：プレイヤー / 縦：確定枠）</h3>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; align-items:start;">
+              ${state.players.map((pl) => {
+                const cards = rev.revealedByPlayer[pl.id] || [];
+                const subtotal = cards.reduce((sum, c) => sum + c.slotScore, 0);
+                return `
+                  <div class="item-card" style="gap:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:6px;">
+                      <strong>${pl.name}</strong>
+                      <span class="tag">確定小計 ${subtotal}pt</span>
+                    </div>
+                    ${cards.length === 0
+                      ? `<div class="muted" style="font-size:0.82rem;">（まだ確定枠はありません）</div>`
+                      : `<div style="display:flex; flex-direction:column; gap:8px;">
+                          ${cards.map((c) => `
+                            <div class="item-card" style="background:var(--bg); padding:10px;">
+                              <div style="display:flex; justify-content:space-between; gap:4px; align-items:center;">
+                                <span class="tag">第${c.slotNo}枠</span>
+                                <strong class="ok">${c.slotScore}pt</strong>
+                              </div>
+                              <div style="font-weight:700;">${c.label}</div>
+                              <span class="tag attr-${c.attr}" style="width:fit-content;">${ATTR_LABEL[c.attr]}</span>
+                              <div class="muted" style="font-size:0.78rem;">
+                                出目${c.bestDie}（[${c.rolls.join(",")}]）＋固定+${c.addBonus}
+                              </div>
+                            </div>
+                          `).join("")}
+                        </div>`}
+                  </div>
+                `;
+              }).join("")}
             </div>
           </div>
         `;
