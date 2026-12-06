@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.2 MASTER SYNC</span>
+      <span class="brand-badge">v4.3 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -768,7 +768,21 @@
     // =========================================================================
     // フェーズ2：スキルカード確認
     // =========================================================================
-        // [MODIFIED] スキル確認後、山札配布演出つきの初期グループ手札確認ステップへ遷移
+        // [MODIFIED] フェーズ4遷移時に枠ドラフト進行状態（draftSlotRound / draftTurnOrder）を初期化するヘルパー
+    function initTimetableDraftState() {
+      const maxSlots = state.venue?.maxSlots || 3;
+      state.draftSlotRound = 0;
+      state.draftTurnOrder = state.players.map((p) => p.id);
+      state.activePlayer = state.draftTurnOrder[0] ?? 0;
+      console.log("[initTimetableDraftState] 枠ドラフト初期化:", {
+        maxSlots,
+        draftSlotRound: state.draftSlotRound,
+        draftTurnOrder: state.draftTurnOrder,
+        activePlayer: state.activePlayer
+      });
+    }
+
+    // [MODIFIED] スキル確認後、1人用は枠ドラフトへ、対戦は初期手札確認ステップへ遷移
     function finishSkillCheck() {
       console.log("[finishSkillCheck] 実行:", {
         activePlayer: state.activePlayer,
@@ -782,8 +796,9 @@
       }
 
       if (state.isSoloMode || state.totalAuctionRounds === 0) {
-        addLog("1人用試算モード：公開競りをスキップし、タイムテーブル構築（フェーズ4）へ進みます。");
-        nextPass(0, 4);
+        initTimetableDraftState();
+        addLog("1人用試算モード：公開競りをスキップし、1枠目から順番にタイムテーブルを構築します。");
+        nextPass(state.activePlayer, 4);
         return;
       }
 
@@ -797,6 +812,7 @@
       addLog("スキル確認完了！競り前に初期手札（スキル・グループ）を確認します。");
       render();
     }
+
 
     // [NEW] 山札から初期手札を1枚ずつ配る演出を進める
     function dealNextIntroCard() {
@@ -964,6 +980,7 @@
       }
     }
 
+        // [MODIFIED] 競り終了後、第1枠から順番に配置する枠ドラフト状態に初期化してフェーズ4へ進む
     function advanceAfterAuctionRound() {
       state.auctionIndex += 1;
       if (state.auctionIndex < state.totalAuctionRounds) {
@@ -971,10 +988,12 @@
         addLog(`第${state.auctionIndex + 1}回 公開競りを開始します。`);
         nextPass(0, 3);
       } else {
-        addLog("グループ獲得フェーズ終了！タイテ構築＆スキルアタッチ（フェーズ4）へ進みます。");
-        nextPass(0, 4);
+        initTimetableDraftState();
+        addLog("グループ獲得フェーズ終了！各プレイヤーの第1枠から順番にタイムテーブルを構築します。");
+        nextPass(state.activePlayer, 4);
       }
     }
+
 
     function useInstantSkill(skillInstanceId) {
       const p = state.players[state.activePlayer];
@@ -1177,14 +1196,43 @@
     }
 
 
+        // [MODIFIED] 現在の枠ラウンド（第N枠）を確定し、次プレイヤーの同枠 → 次枠ラウンド → 全枠完了でライブ開演へ進める
     function finishTimetablePlayer() {
       const p = state.players[state.activePlayer];
-      addLog(`${p.name} がタイテ（${p.timetable.length}/${p.venue.maxSlots}枠）を確定。`);
-      if (state.activePlayer + 1 < state.players.length) {
-        nextPass(state.activePlayer + 1, 4);
-      } else {
-        runLivePerformance();
+      const slotRound = state.draftSlotRound ?? 0;
+      const maxSlots = p.venue.maxSlots;
+      const slotItem = p.timetable[slotRound];
+      const slotLabel = slotItem
+        ? (slotItem.type === "group" ? slotItem.group.name : `${slotItem.idol.name}（ソロ）`)
+        : "（空き枠）";
+
+      addLog(`${p.name} が第${slotRound + 1}枠を確定：${slotLabel}`);
+      console.log("[finishTimetablePlayer] 枠確定:", {
+        player: p.name,
+        slotRound: slotRound + 1,
+        maxSlots,
+        slotLabel
+      });
+
+      const order = state.draftTurnOrder || state.players.map((pl) => pl.id);
+      const currentPos = order.indexOf(p.id);
+
+      if (currentPos >= 0 && currentPos + 1 < order.length) {
+        const nextPlayerId = order[currentPos + 1];
+        nextPass(nextPlayerId, 4);
+        return;
       }
+
+      if (slotRound + 1 < maxSlots) {
+        state.draftSlotRound = slotRound + 1;
+        const firstPlayerId = order[0] ?? 0;
+        addLog(`第${state.draftSlotRound + 1}枠の選択へ進みます。`);
+        nextPass(firstPlayerId, 4);
+        return;
+      }
+
+      addLog("全枠のタイムテーブルが確定しました！ライブ開演へ進みます。");
+      runLivePerformance();
     }
 
     // =========================================================================
@@ -1192,6 +1240,7 @@
     // =========================================================================
         // [MODIFIED] キャパ上限を廃止し、満足度小計から予算ズレペナルティを引いて最終スコアを確定
         // [NEW] サイコロ回転アニメーションの更新（停止中・自動送り中は停止）
+    // [MODIFIED] 全体再描画（render）によるボタン揺れを防ぐため、サイコロ出目テキストのみをピンポイント更新
     function startDiceSpinTicker() {
       stopDiceSpinTicker();
       state.diceSpinTimer = setInterval(() => {
@@ -1200,8 +1249,15 @@
           return;
         }
         if (state.liveReveal.isSpinning) {
-          state.liveReveal.spinFaces = Array.from({ length: 3 }, () => rollDie());
-          render();
+          const currentP = state.players[state.liveReveal.playerIdx];
+          const currentSlot = currentP?.result?.slotDetails?.[state.liveReveal.slotIdx];
+          const diceCount = currentSlot?.diceCount || 1;
+          state.liveReveal.spinFaces = Array.from({ length: diceCount }, () => rollDie());
+
+          const faceEl = document.getElementById("live-dice-faces");
+          if (faceEl) {
+            faceEl.textContent = `🎲 回転中... [${state.liveReveal.spinFaces.join(" / ")}]`;
+          }
         }
       }, 90);
     }
@@ -1857,8 +1913,10 @@
     }
 
         // [MODIFIED] キャパ上限表示を削除し、ベンチ控え枚数と予想満足度（青天井）を表示
+        // [MODIFIED] 現在の枠ラウンド（第N枠）を中心に配置・スキル付与を行い、他プレイヤーの確定済み枠も表示
     function renderPhase4() {
       const p = state.players[state.activePlayer];
+      const slotRound = state.draftSlotRound ?? 0;
       const usedCost = getUsedCost(p);
       const diff = usedCost - p.venue.budget;
       const diffClass = diff === 0 ? "ok" : "warn";
@@ -1866,16 +1924,21 @@
       const remBudget = p.venue.budget - usedCost;
       const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
       const preview = evaluateTimetablePreview(p, state.trend);
-      const confirmBtnText = state.isSoloMode ? "このタイテでスコア試算する" : "タイテを確定して次へ";
+      const isLastSlot = slotRound + 1 >= p.venue.maxSlots;
+      const isLastPlayerInRound = (state.draftTurnOrder?.indexOf(p.id) ?? 0) + 1 >= state.players.length;
+      const confirmBtnText = (isLastSlot && isLastPlayerInRound)
+        ? (state.isSoloMode ? "最終枠を確定してスコア試算へ" : "最終枠を確定してライブ開演へ")
+        : `第${slotRound + 1}枠を確定して次へ`;
 
       return `
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">${p.name}：タイムテーブル構築 ＆ スキルアタッチ</h2>
+            <h2 class="card-title">${p.name}：第${slotRound + 1}/${p.venue.maxSlots}枠のタイムテーブル構築</h2>
             <button class="primary" onclick="finishTimetablePlayer()">${confirmBtnText}</button>
           </div>
 
           <div class="status-strip" style="margin-bottom:10px;">
+            <div>現在の手番：<strong>第${slotRound + 1}枠（${p.name}）</strong></div>
             <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>）</div>
             <div>枠数：<strong>${p.timetable.length} / ${p.venue.maxSlots}</strong></div>
             <div>コスト：<strong>${usedCost} / ${p.venue.budget}</strong> <span class="${diffClass}">（${diffText}）</span></div>
@@ -1894,15 +1957,31 @@
             <div>実質期待値：<strong>約 ${preview.expectedNet}pt</strong></div>
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${p.venue.maxSlots}枠）</h3>
+          ${!state.isSoloMode ? `
+            <div class="item-card" style="margin-bottom:14px; background:rgba(255,255,255,0.02);">
+              <div class="muted" style="font-size:0.82rem; font-weight:700;">👀 他プレイヤーの現在の配置状況（第${slotRound + 1}枠の読み合い用）</div>
+              <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; font-size:0.84rem;">
+                ${state.players.filter((pl) => pl.id !== p.id).map((pl) => {
+                  const recentSlot = pl.timetable[slotRound] || pl.timetable[pl.timetable.length - 1];
+                  const recentLabel = recentSlot
+                    ? (recentSlot.type === "group" ? `${recentSlot.group.name} [${recentSlot.group.attr}]` : `${recentSlot.idol.name}（ソロ）`)
+                    : "未配置";
+                  return `<span class="tag">${pl.name}（${pl.timetable.length}/${pl.venue.maxSlots}枠）：${recentLabel}</span>`;
+                }).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          <h3 class="card-title" style="margin-bottom:8px;">${p.name} のタイムテーブル（${p.timetable.length}/${p.venue.maxSlots}枠）</h3>
           <div class="timetable-list" style="margin-bottom:16px;">
             ${Array.from({ length: p.venue.maxSlots }).map((_, idx) => {
               const slot = p.timetable[idx];
+              const isTargetRound = idx === slotRound;
               if (!slot) {
                 return `
-                  <div class="slot-row">
-                    <div class="slot-badge">第${idx + 1}枠</div>
-                    <div class="muted">（空き枠）</div>
+                  <div class="slot-row" style="${isTargetRound ? "border-color:var(--accent-2);" : ""}">
+                    <div class="slot-badge">第${idx + 1}枠 ${isTargetRound ? "◀ 今回対象" : ""}</div>
+                    <div class="muted">${isTargetRound ? "下のカードやソロ出撃からこの枠に配置してください（空き枠のまま確定も可）" : "（空き枠）"}</div>
                     <div></div>
                   </div>
                 `;
@@ -1915,8 +1994,8 @@
               const nextMatched = preview.pairMatches[idx];
 
               return `
-                <div class="slot-row">
-                  <div class="slot-badge">第${idx + 1}枠</div>
+                <div class="slot-row" style="${isTargetRound ? "border-color:var(--accent-2);" : ""}">
+                  <div class="slot-badge">第${idx + 1}枠 ${isTargetRound ? "◀ 対象" : ""}</div>
                   <div>
                     <strong>${title}</strong>
                     <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
@@ -2002,7 +2081,7 @@
                     ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
                   </div>
                   <button ${p.timetable.length >= p.venue.maxSlots ? "disabled" : ""} onclick="addGroupToTimetable(${idx})">
-                    タイテに追加
+                    第${slotRound + 1}枠に追加
                   </button>
                 </div>
               `;
@@ -2039,6 +2118,7 @@
         </div>
       `;
     }
+
 
     // [MODIFIED] 1枠ずつのサイコロ回転・停止・自動送り切替、および終了後のベンチ控え手札公開に対応
     function renderPhase5() {
