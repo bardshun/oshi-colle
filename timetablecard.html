@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>アイドルフェス・プロデューサー（プロトタイプ v3）</title>
+  <title>アイドルフェス・プロデューサー（プロトタイプ v3.1）</title>
   <style>
     :root {
       --bg: #0f0d16;
@@ -306,7 +306,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">PROTOTYPE v3</span>
+      <span class="brand-badge">PROTOTYPE v3.1</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -442,7 +442,7 @@
     // 画面遷移・事前セットアップ状態
     // =========================================================================
     const setupConfig = {
-      playerCount: 3, // 1: 1人用試算モード, 2..4: 対戦人数
+      playerCount: 3,
       trendId: MASTER_DATA.trends[0].id,
       venueId: MASTER_DATA.venues[0].id
     };
@@ -513,7 +513,7 @@
     }
 
     // =========================================================================
-    // ゲーム初期化（セットアップ内容から本編開始）
+    // ゲーム初期化（開始直後にプレイヤー1の番パス画面を挟む）
     // =========================================================================
     function startGameFromSetup() {
       const playerCount = setupConfig.playerCount;
@@ -542,7 +542,6 @@
           });
         }
 
-        // 1人用モードは試算しやすいよう初期グループを多め（5枚）に配布
         const initGroupCount = isSoloMode ? 5 : 2;
         const initGroups = [];
         for (let k = 0; k < initGroupCount && groupDeck.length > 0; k++) {
@@ -573,7 +572,10 @@
         phase: 1, // 1:推し厳選, 2:スキル確認, 3:公開競り, 4:タイテ構築, 5:ライブ開演
         isSoloMode,
         activePlayer: 0,
-        passScreen: false,
+        // 設定確定後、すぐにP1画面へ飛ばず「P1の番」画面を挟む
+        passScreen: true,
+        loserPickQueue: [],
+        loserRemainingPool: [],
         trend,
         venue: commonVenue,
         players,
@@ -603,7 +605,6 @@
     function nextPass(nextPlayerIdx, nextPhase = state.phase) {
       state.phase = nextPhase;
       state.activePlayer = nextPlayerIdx;
-      // 1人用モードではパス＆スルー画面をスキップしてテンポ良く進める
       state.passScreen = !state.isSoloMode;
       render();
     }
@@ -663,7 +664,7 @@
     }
 
     // =========================================================================
-    // フェーズ3：公開競り
+    // フェーズ3：公開競り ＆ 競り負け救済ピック
     // =========================================================================
     function prepareAuctionPool() {
       const need = Math.min(state.groupDeck.length, Math.max(state.players.length + 1, 3));
@@ -673,6 +674,8 @@
       }
       state.auctionPool = pool;
       state.auctionPicks = {};
+      state.loserPickQueue = [];
+      state.loserRemainingPool = [];
     }
 
     function pickAuctionGroup(groupId) {
@@ -688,6 +691,9 @@
 
     function resolveAuction() {
       const byGroup = {};
+      const claimedGroupIds = new Set();
+      const losers = [];
+
       for (const p of state.players) {
         const gId = state.auctionPicks[p.id];
         if (!gId) continue;
@@ -699,6 +705,7 @@
         const grp = getGroup(gId);
         if (contenders.length === 1) {
           contenders[0].ownedGroups.push(grp);
+          claimedGroupIds.add(gId);
           addLog(`競り：${contenders[0].name} が「${grp.name}」を単独獲得！`);
         } else {
           let bestPlayers = [];
@@ -717,10 +724,64 @@
           }
           const winner = bestPlayers[Math.floor(Math.random() * bestPlayers.length)];
           winner.ownedGroups.push(grp);
+          claimedGroupIds.add(gId);
           addLog(`競り決着！${winner.name} が「${grp.name}」を獲得しました。`);
+
+          for (const c of contenders) {
+            if (c.id !== winner.id) {
+              losers.push(c.id);
+            }
+          }
         }
       }
 
+      // 競りプールに残っている未獲得カード（他の人が取っていないカード）を救済対象にする
+      const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(g.id));
+
+      if (losers.length > 0 && remainingPool.length > 0) {
+        state.loserPickQueue = losers;
+        state.loserRemainingPool = remainingPool;
+        state.activePlayer = state.loserPickQueue[0];
+        state.passScreen = true;
+        addLog(`競り負けフォロー：残りプール（${remainingPool.length}枚）から1枚選択できます。`);
+        render();
+        return;
+      }
+
+      advanceAfterAuctionRound();
+    }
+
+    function pickLoserFallbackGroup(groupId) {
+      const p = state.players[state.activePlayer];
+      const idx = state.loserRemainingPool.findIndex((g) => g.id === groupId);
+      if (idx >= 0) {
+        const [picked] = state.loserRemainingPool.splice(idx, 1);
+        p.ownedGroups.push(picked);
+        addLog(`競り負けフォロー：${p.name} が残りから「${picked.name}」を獲得しました。`);
+      }
+      proceedLoserQueue();
+    }
+
+    function skipLoserFallbackGroup() {
+      const p = state.players[state.activePlayer];
+      addLog(`競り負けフォロー：${p.name} は獲得を見送りました。`);
+      proceedLoserQueue();
+    }
+
+    function proceedLoserQueue() {
+      state.loserPickQueue.shift();
+      if (state.loserPickQueue.length > 0 && state.loserRemainingPool.length > 0) {
+        state.activePlayer = state.loserPickQueue[0];
+        state.passScreen = true;
+        render();
+      } else {
+        state.loserPickQueue = [];
+        state.loserRemainingPool = [];
+        advanceAfterAuctionRound();
+      }
+    }
+
+    function advanceAfterAuctionRound() {
       state.auctionIndex += 1;
       if (state.auctionIndex < state.totalAuctionRounds) {
         prepareAuctionPool();
@@ -1097,9 +1158,10 @@
       let bodyHtml = "";
       if (state.passScreen && state.phase < 5) {
         const nextP = state.players[state.activePlayer];
+        const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
         bodyHtml = `
           <div class="pass-screen">
-            <p class="muted">1台端末パス＆スルー画面</p>
+            <p class="muted">${isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
             <h2>次は <strong>${nextP.name}</strong> の番です</h2>
             <p class="muted">他のプレイヤーは画面を見ないようご注意ください。</p>
             <button class="primary" onclick="confirmPass()">${nextP.name} の手番を開始する</button>
@@ -1110,7 +1172,7 @@
       } else if (state.phase === 2) {
         bodyHtml = renderPhase2();
       } else if (state.phase === 3) {
-        bodyHtml = renderPhase3();
+        bodyHtml = state.loserPickQueue.length > 0 ? renderAuctionLoserPick() : renderPhase3();
       } else if (state.phase === 4) {
         bodyHtml = renderPhase4();
       } else if (state.phase === 5) {
@@ -1290,7 +1352,7 @@
             <h2 class="card-title">${p.name}：第${state.auctionIndex + 1}/${state.totalAuctionRounds}回 公開競り（1枚指差し）</h2>
             <span class="muted">共通ハコ：${p.venue.name}（${p.venue.size}箱 / 予算${p.venue.budget} / 現在コスト${usedCost} / 残り目安${remBudget}）</span>
           </div>
-          <p class="muted">規模固定値：小+0 / 中+2 / 大+4。ハコ規模（${p.venue.size}）と一致するとダイス3個、1隣で2個、2離れで1個になります。</p>
+          <p class="muted">規模固定値：小+0 / 中+2 / 大+4。ハコ規模（${p.venue.size}）と一致するとダイス3個、1隣で2個、2離れで1個になります。競り負けても残りプールから1枚選べます。</p>
           <div class="grid-cards" style="margin-bottom:16px;">
             ${state.auctionPool.map((grp) => {
               const isOshi = oshiGroupIds.has(grp.id);
@@ -1323,6 +1385,40 @@
                 ${sk.usedInstant ? "使用済：" : "即時発動："}${sk.name}（${sk.instantDesc}）
               </button>
             `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAuctionLoserPick() {
+      const p = state.players[state.activePlayer];
+      const oshiGroupIds = new Set(p.oshis.map((o) => o.idol.groupId));
+
+      return `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">${p.name}：競り負けフォロー（残りカードから1枚選択）</h2>
+            <button onclick="skipLoserFallbackGroup()">獲得を見送る</button>
+          </div>
+          <p class="muted">競り勝負で惜しくも獲得できなかったため、競りプールに残っている未獲得グループから1枚選んで手札に加えられます。</p>
+          <div class="grid-cards">
+            ${state.loserRemainingPool.map((grp) => {
+              const isOshi = oshiGroupIds.has(grp.id);
+              const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
+              const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
+              return `
+                <div class="item-card">
+                  <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
+                    <strong>${grp.name}</strong>
+                    <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                  </div>
+                  <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（基礎固定 <strong>+${baseFixed}</strong>）</div>
+                  <div class="muted">ダイス：<strong>${diceCount}個</strong> ／ 推しボーナス：+${grp.oshiBonus}</div>
+                  ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推しグループ (+${grp.oshiBonus})</span>` : ""}
+                  <button class="primary" onclick="pickLoserFallbackGroup('${grp.id}')">このカードをもらう</button>
+                </div>
+              `;
+            }).join("")}
           </div>
         </div>
       `;
@@ -1571,7 +1667,6 @@
       `;
     }
 
-    // 初期表示はタイトル画面
     render();
   </script>
 </body>
