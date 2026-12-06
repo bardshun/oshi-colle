@@ -2,9 +2,14 @@
 const SUPABASE_URL = 'https://emdfbkbebnzlrwkitwzf.supabase.co'; // ←メモしたURL
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVtZGZia2JlYm56bHJ3a2l0d3pmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA5Mjc2MTcsImV4cCI6MjEwNjUwMzYxN30.cUNcsgJTxGa3L1XwFbqsJA1t2iejRGY7x5T2uFgJtIY';                    // ←メモしたanon public key
 
-// Supabaseクライアントの初期化
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabaseSdk = window.supabase;
+if (!supabaseSdk || typeof supabaseSdk.createClient !== "function") {
+  throw new Error("Supabase JS SDK が common.js より前に読み込まれていません。");
+}
+const supabaseClient = supabaseSdk.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+window.supabaseClient = supabaseClient;
 window.supabase = supabaseClient;
+
 
 console.log('推しコレ: Supabase connected!');
 
