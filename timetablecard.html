@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4 MASTER SYNC</span>
+      <span class="brand-badge">v4.1 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -605,6 +605,7 @@
     // =========================================================================
     // ゲーム初期化
     // =========================================================================
+    // [MODIFIED] キャパ上限廃止・1人用初期配布「枠+3」・競り回数「小2回 / 中大3回」・手持ちグループ増量対応
     function startGameFromSetup() {
       const playerCount = setupConfig.playerCount;
       const isSoloMode = playerCount === 1;
@@ -612,8 +613,39 @@
       const commonVenue = MASTER_DATA.venues.find((v) => v.id === setupConfig.venueId) || MASTER_DATA.venues[0];
 
       const idolDeck = shuffle(MASTER_DATA.idols);
-      const groupDeck = shuffle(MASTER_DATA.groups);
+      let groupDeck = shuffle(MASTER_DATA.groups);
       const skillPool = shuffle(MASTER_DATA.skills);
+
+      const maxAuctionBySize = commonVenue.size === "小" ? 2 : 3;
+      const perRound = Math.max(playerCount + 1, 3);
+
+      // デッキ枚数が少ない場合でも配布・競り・残りピックで不足しないよう必要に応じて山札を補充
+      const minNeedForAuction = isSoloMode ? 0 : (maxAuctionBySize * perRound) + 4;
+      const desiredTotalCards = isSoloMode
+        ? (commonVenue.maxSlots + 3)
+        : (playerCount * Math.max(commonVenue.maxSlots - 1, 1)) + minNeedForAuction;
+
+      while (groupDeck.length < desiredTotalCards && MASTER_DATA.groups.length > 0) {
+        groupDeck = groupDeck.concat(shuffle(MASTER_DATA.groups));
+      }
+
+      const maxPossibleRounds = Math.floor(groupDeck.length / perRound);
+      const totalAuctionRounds = isSoloMode ? 0 : Math.min(maxAuctionBySize, Math.max(1, maxPossibleRounds));
+
+      // 1人用は最初から「枠+3枚」、対戦は競りラウンド（2〜3回）での獲得分と合わせて「枠+2〜3枚」前後になるよう初期配布
+      const initGroupCount = isSoloMode
+        ? (commonVenue.maxSlots + 3)
+        : Math.max(1, commonVenue.maxSlots - 1);
+
+      console.log("[startGameFromSetup] 初期化パラメータ:", {
+        playerCount,
+        isSoloMode,
+        venueSize: commonVenue.size,
+        maxSlots: commonVenue.maxSlots,
+        initGroupCount,
+        totalAuctionRounds,
+        groupDeckCount: groupDeck.length
+      });
 
       const players = [];
       for (let i = 0; i < playerCount; i++) {
@@ -632,7 +664,6 @@
           });
         }
 
-        const initGroupCount = isSoloMode ? 5 : 2;
         const initGroups = [];
         for (let k = 0; k < initGroupCount && groupDeck.length > 0; k++) {
           initGroups.push(groupDeck.pop());
@@ -654,10 +685,6 @@
         });
       }
 
-      const perRound = Math.max(playerCount + 1, 3);
-      const maxPossibleRounds = Math.floor(groupDeck.length / perRound);
-      const totalAuctionRounds = isSoloMode ? 0 : Math.min(2, Math.max(1, maxPossibleRounds));
-
       state = {
         phase: 1,
         isSoloMode,
@@ -675,7 +702,7 @@
         auctionIndex: 0,
         totalAuctionRounds,
         logs: [
-          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${commonVenue.maxSlots}枠・予算${commonVenue.budget}・キャパ${commonVenue.cap}）」`
+          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${commonVenue.maxSlots}枠・予算${commonVenue.budget}・満足度上限なし）」`
         ]
       };
 
@@ -685,6 +712,7 @@
       screen = "game";
       render();
     }
+
 
     function addLog(msg) {
       if (!state) return;
@@ -982,6 +1010,7 @@
       return false;
     }
 
+        // [MODIFIED] キャパ上限を廃止し、満足度スコアを上限なしでプレビュー算出
     function evaluateTimetablePreview(player, trend) {
       const slots = player.timetable.map((slot, idx) => {
         const isGroup = slot.type === "group";
@@ -1051,26 +1080,34 @@
       }
 
       const totalFixedAndOshi = slots.reduce((sum, s) => sum + s.totalFixed, 0) + trendBonus;
-      const expectedRawTotal = Number((slots.reduce((sum, s) => sum + s.expectedSlotScore, 0) + trendBonus).toFixed(1));
-      const expectedCapped = Math.min(expectedRawTotal, player.venue.cap);
+      const expectedGrossTotal = Number((slots.reduce((sum, s) => sum + s.expectedSlotScore, 0) + trendBonus).toFixed(1));
 
       const usedCost = getUsedCost(player);
       const diffCost = Math.abs(player.venue.budget - usedCost);
       const expectedPenalty = Number((diffCost * 3.5).toFixed(1));
-      const expectedNet = Number((expectedCapped - expectedPenalty).toFixed(1));
+      const expectedNet = Number((expectedGrossTotal - expectedPenalty).toFixed(1));
+
+      console.log("[evaluateTimetablePreview] プレビュー算出:", {
+        playerName: player.name,
+        expectedGrossTotal,
+        trendBonus,
+        diffCost,
+        expectedPenalty,
+        expectedNet
+      });
 
       return {
         slots,
         pairMatches,
         trendBonus,
         totalFixedAndOshi,
-        expectedRawTotal,
-        expectedCapped,
+        expectedGrossTotal,
         diffCost,
         expectedPenalty,
         expectedNet
       };
     }
+
 
     function finishTimetablePlayer() {
       const p = state.players[state.activePlayer];
@@ -1085,6 +1122,7 @@
     // =========================================================================
     // フェーズ5：ライブ開演
     // =========================================================================
+        // [MODIFIED] キャパ上限を廃止し、満足度小計から予算ズレペナルティを引いて最終スコアを確定
     function runLivePerformance() {
       for (const p of state.players) {
         let rawPoints = 0;
@@ -1157,21 +1195,17 @@
           else if (uniqueReal.size >= 3) trendBonus = 3;
         }
 
-        const beforeCap = rawPoints + trendBonus;
-        const afterCap = Math.min(beforeCap, p.venue.cap);
-
+        const grossScore = rawPoints + trendBonus;
         const usedCost = getUsedCost(p);
         const diffCost = Math.abs(p.venue.budget - usedCost);
         const penaltyDie = rollDie();
         const penalty = diffCost * penaltyDie;
-        const finalScore = afterCap - penalty;
+        const finalScore = grossScore - penalty;
 
         p.result = {
           rawPoints,
           trendBonus,
-          beforeCap,
-          afterCap,
-          capped: beforeCap > p.venue.cap,
+          grossScore,
           usedCost,
           diffCost,
           penaltyDie,
@@ -1179,17 +1213,28 @@
           finalScore,
           slotDetails
         };
+
+        console.log("[runLivePerformance] プレイヤー結果:", {
+          playerName: p.name,
+          rawPoints,
+          trendBonus,
+          grossScore,
+          penalty,
+          finalScore
+        });
       }
 
       state.phase = 5;
       state.passScreen = false;
-      addLog("ライブ開演・スコアが確定しました！");
+      addLog("ライブ開演・最終満足度スコアが確定しました！");
       render();
     }
+
 
     // =========================================================================
     // 描画（Render）
     // =========================================================================
+        // [MODIFIED] 共通ハコ表示からキャパ上限表示を削除し、満足度青天井の案内へ変更
     function render() {
       const app = document.getElementById("app");
 
@@ -1237,7 +1282,7 @@
             <div class="status-strip" style="margin-top:8px;">
               <div>最大枠：<strong>${state.venue.maxSlots}枠</strong></div>
               <div>総予算：<strong>${state.venue.budget}pt</strong></div>
-              <div>キャパ上限：<strong>${state.venue.cap}pt</strong></div>
+              <div>満足度上限：<strong>なし（青天井）</strong></div>
             </div>
           </div>
         </div>
@@ -1279,6 +1324,7 @@
       app.innerHTML = phaseBarHtml + commonStageHtml + bodyHtml + logHtml;
     }
 
+
     function renderTitleScreen() {
       return `
         <section class="title-hero">
@@ -1297,9 +1343,16 @@
       `;
     }
 
+        // [MODIFIED] ハコ選択・条件表示からキャパ上限を削除し、初期配布グループ数を表示
     function renderSetupScreen() {
       const selectedTrend = MASTER_DATA.trends.find((t) => t.id === setupConfig.trendId) || MASTER_DATA.trends[0];
       const selectedVenue = MASTER_DATA.venues.find((v) => v.id === setupConfig.venueId) || MASTER_DATA.venues[0];
+      const expectedInitCount = setupConfig.playerCount === 1
+        ? selectedVenue.maxSlots + 3
+        : Math.max(1, selectedVenue.maxSlots - 1);
+      const expectedAuctionRounds = setupConfig.playerCount === 1
+        ? 0
+        : (selectedVenue.size === "小" ? 2 : 3);
 
       const modeOptions = [
         { count: 1, label: "1人用モード", sub: "スコア試算・単体構築" },
@@ -1356,7 +1409,7 @@
               <select onchange="setSetupVenue(this.value)">
                 ${MASTER_DATA.venues.map((v) => `
                   <option value="${v.id}" ${v.id === selectedVenue.id ? "selected" : ""}>
-                    ${v.name}（${v.size}箱 / ${v.maxSlots}枠 / 予算${v.budget} / キャパ${v.cap}）
+                    ${v.name}（${v.size}箱 / ${v.maxSlots}枠 / 予算${v.budget}）
                   </option>
                 `).join("")}
               </select>
@@ -1364,7 +1417,7 @@
               <div class="status-strip" style="margin-top:4px; padding:8px 10px;">
                 <div>最大枠：<strong>${selectedVenue.maxSlots}枠</strong></div>
                 <div>予算：<strong>${selectedVenue.budget}pt</strong></div>
-                <div>キャパ上限：<strong>${selectedVenue.cap}pt</strong></div>
+                <div>初期配布：<strong>${expectedInitCount}枚</strong>${expectedAuctionRounds > 0 ? ` / 競り<strong>${expectedAuctionRounds}回</strong>` : ""}</div>
               </div>
             </div>
           </div>
@@ -1378,6 +1431,7 @@
         </div>
       `;
     }
+
 
     function renderPhase1() {
       const p = state.players[state.activePlayer];
@@ -1437,6 +1491,7 @@
       `;
     }
 
+        // [MODIFIED] 競り画面ヘッダーに現在の所持グループ数を表示
     function renderPhase3() {
       const p = state.players[state.activePlayer];
       const usedCost = getUsedCost(p);
@@ -1447,7 +1502,7 @@
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">${p.name}：第${state.auctionIndex + 1}/${state.totalAuctionRounds}回 公開競り（1枚指差し）</h2>
-            <span class="muted">共通ハコ：${p.venue.name}（${p.venue.size}箱 / 予算${p.venue.budget} / 現在コスト${usedCost} / 残り目安${remBudget}）</span>
+            <span class="muted">所持：${p.ownedGroups.length}枚 ／ ハコ：${p.venue.name}（${p.venue.size}箱 / 予算${p.venue.budget} / 現在コスト${usedCost} / 残り目安${remBudget}）</span>
           </div>
           <p class="muted">規模固定値：小+0 / 中+2 / 大+4。ハコ規模（${p.venue.size}）と一致するとダイス3個、1隣で2個、2離れで1個になります。競り負けても残りプールから1枚選べます。</p>
           <div class="grid-cards" style="margin-bottom:16px;">
@@ -1488,6 +1543,7 @@
       `;
     }
 
+
     function renderAuctionLoserPick() {
       const p = state.players[state.activePlayer];
       const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
@@ -1523,6 +1579,7 @@
       `;
     }
 
+        // [MODIFIED] キャパ上限表示を削除し、ベンチ控え枚数と予想満足度（青天井）を表示
     function renderPhase4() {
       const p = state.players[state.activePlayer];
       const usedCost = getUsedCost(p);
@@ -1545,12 +1602,12 @@
             <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>）</div>
             <div>枠数：<strong>${p.timetable.length} / ${p.venue.maxSlots}</strong></div>
             <div>コスト：<strong>${usedCost} / ${p.venue.budget}</strong> <span class="${diffClass}">（${diffText}）</span></div>
-            <div>キャパ上限：<strong>${p.venue.cap}pt</strong></div>
+            <div>ベンチ控えグループ：<strong>${p.ownedGroups.length}枚</strong></div>
           </div>
 
           <div class="status-strip" style="margin-bottom:14px; background:rgba(184,107,255,0.08);">
             <div>固定＆ボーナス合計：<strong>+${preview.totalFixedAndOshi}pt</strong>（内トレンド <strong>+${preview.trendBonus}pt</strong>）</div>
-            <div>予想スコア：<strong>約 ${preview.expectedCapped}pt</strong>${preview.expectedRawTotal > p.venue.cap ? ` <span class="warn">(キャパ${p.venue.cap}上限目安)</span>` : ""}</div>
+            <div>予想満足度：<strong>約 ${preview.expectedGrossTotal}pt</strong></div>
             <div>
               予算ズレリスク：
               ${preview.diffCost === 0
@@ -1647,7 +1704,7 @@
             }).join("")}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（クリックでタイテに追加）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（残り ${p.ownedGroups.length}枚 — クリックでタイテに追加）</h3>
           <div class="grid-cards" style="margin-bottom:16px;">
             ${p.ownedGroups.map((grp, idx) => {
               const isOshi = oshiGroupIds.has(String(grp.id));
@@ -1706,6 +1763,8 @@
       `;
     }
 
+
+        // [MODIFIED] キャパ上限切り捨て表示を削除し、満足度小計から予算ズレ減点を引く内訳を表示
     function renderPhase5() {
       const sorted = [...state.players].sort((a, b) => b.result.finalScore - a.result.finalScore);
       const headingText = state.isSoloMode ? "📊 1人用スコア試算・結果" : "🏆 ライブ開演・最終結果";
@@ -1728,7 +1787,7 @@
                     <div>
                       ${!state.isSoloMode ? `<span class="tag">第${rank + 1}位</span>` : `<span class="tag">SCORE</span>`}
                       <strong style="font-size:1.15rem; margin-left:6px;">${p.name}</strong>
-                      <span class="muted">（${p.venue.name} [${p.venue.size}] / 予算${p.venue.budget} / キャパ${p.venue.cap}）</span>
+                      <span class="muted">（${p.venue.name} [${p.venue.size}] / 予算${p.venue.budget}）</span>
                     </div>
                     <div style="font-size:1.3rem; font-weight:800; color:var(--accent-2);">
                       ${r.finalScore} pt
@@ -1752,11 +1811,7 @@
                   </div>
 
                   <div style="font-size:0.9rem; margin-top:8px; padding-top:8px; border-top:1px solid var(--border);">
-                    <div>枠合計：<strong>${r.rawPoints}pt</strong> ／ トレンドボーナス：<strong>+${r.trendBonus}pt</strong> → 小計 <strong>${r.beforeCap}pt</strong></div>
-                    <div>
-                      キャパ判定：<strong>${r.afterCap}pt</strong>
-                      ${r.capped ? `<span class="warn">（上限 ${p.venue.cap}pt で ${r.beforeCap - r.afterCap}pt 切り捨て）</span>` : `<span class="ok">（上限内）</span>`}
-                    </div>
+                    <div>枠満足度合計：<strong>${r.rawPoints}pt</strong> ／ トレンドボーナス：<strong>+${r.trendBonus}pt</strong> → 満足度小計 <strong>${r.grossScore}pt</strong></div>
                     <div>
                       予算ズレ計算：使用コスト <strong>${r.usedCost}</strong> vs 予算 <strong>${p.venue.budget}</strong>（ズレ <strong>${r.diffCost}</strong>）× ペナルティダイス <strong>${r.penaltyDie}</strong> ＝ <span class="bad">-${r.penalty}pt</span>
                     </div>
@@ -1768,6 +1823,7 @@
         </div>
       `;
     }
+
 
     render();
   </script>
