@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>アイドルフェス・プロデューサー（プロトタイプ v3.1）</title>
+  <title>アイドルフェス・プロデューサー（v4・本番データ連携）</title>
+  <!-- 必要に応じて common.js のパスを指定してください -->
+  <!-- <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script> -->
+  <!-- <script src="common.js"></script> -->
   <style>
     :root {
       --bg: #0f0d16;
@@ -231,6 +234,33 @@
       background: rgba(255, 110, 199, 0.12);
     }
 
+    .card-thumb {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #120f1d;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .card-thumb-square {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 8px;
+      background: #120f1d;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+
+    .color-dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: middle;
+      border: 1px solid rgba(255,255,255,0.45);
+    }
+
     .tag {
       display: inline-block;
       font-size: 0.74rem;
@@ -306,20 +336,20 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">PROTOTYPE v3.1</span>
+      <span class="brand-badge">v4 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
       <button onclick="goSetup()">⚙️ 人数・箱・テーマ設定</button>
+      <button onclick="document.getElementById('masterJsonInput').click()">📂 JSON読込</button>
+      <input type="file" id="masterJsonInput" accept=".json" style="display:none;" onchange="loadMasterJsonFile(event)" />
     </div>
   </header>
 
   <main id="app"></main>
 
   <script>
-    // =========================================================================
-    // マスターデータ（本番データ差し替えポイント）
-    // =========================================================================
+    const ADMIN_STORAGE_KEY = "idol_fes_custom_master_v1";
     const SIZE_ORDER = { "小": 0, "中": 1, "大": 2 };
     const SIZE_BASE_FIXED = { "小": 0, "中": 2, "大": 4 };
 
@@ -343,76 +373,53 @@
       Party: "Cool"
     };
 
-    const MASTER_DATA = {
+    // カード表示の装飾用カラー（ゲームスコア効果なし）
+    const MEMBER_COLOR_CSS = {
+      red: "#ef4444",
+      blue: "#3b82f6",
+      green: "#10b981",
+      yellow: "#f59e0b",
+      pink: "#ec4899",
+      purple: "#a855f7",
+      orange: "#f97316",
+      white: "#e2e8f0",
+      black: "#3f3f46"
+    };
+
+    const INITIAL_MASTER_DATA = {
       idols: [
-        { id: "idol_1", name: "星野 みに", groupId: "grp_1", attr: "Cute", favorite: true },
-        { id: "idol_2", name: "白銀 れい", groupId: "grp_2", attr: "Cool", favorite: true },
-        { id: "idol_3", name: "紅林 ほむら", groupId: "grp_3", attr: "Passionate", favorite: false },
-        { id: "idol_4", name: "天音 ぴこ", groupId: "grp_4", attr: "Party", favorite: true },
-        { id: "idol_5", name: "桜庭 もも", groupId: "grp_1", attr: "Cute", favorite: false },
-        { id: "idol_6", name: "黒曜 しの", groupId: "grp_2", attr: "Cool", favorite: false },
-        { id: "idol_7", name: "獅子堂 れん", groupId: "grp_3", attr: "Passionate", favorite: true },
-        { id: "idol_8", name: "夢見 ぱる", groupId: "grp_4", attr: "Party", favorite: false },
-        { id: "idol_9", name: "橘 ひなた", groupId: "grp_5", attr: "Cute", favorite: false },
-        { id: "idol_10", name: "藍沢 みなと", groupId: "grp_5", attr: "Cool", favorite: true },
-        { id: "idol_11", name: "神楽坂 らいむ", groupId: "grp_6", attr: "Party", favorite: false },
-        { id: "idol_12", name: "紫苑 ゆめ", groupId: "grp_6", attr: "Cute", favorite: false },
-        { id: "idol_13", name: "鉄砲塚 ぎん", groupId: "grp_7", attr: "Passionate", favorite: false },
-        { id: "idol_14", name: "七瀬 かりん", groupId: "grp_7", attr: "Party", favorite: true },
-        { id: "idol_15", name: "朝霧 そら", groupId: "grp_8", attr: "Cool", favorite: false },
-        { id: "idol_16", name: "百瀬 こなつ", groupId: "grp_8", attr: "Cute", favorite: false },
-        { id: "idol_17", name: "奏瀬 める", groupId: "grp_9", attr: "Cute", favorite: false },
-        { id: "idol_18", name: "神崎 ゆうき", groupId: "grp_10", attr: "Cool", favorite: false },
-        { id: "idol_19", name: "火野 りん", groupId: "grp_11", attr: "Passionate", favorite: false },
-        { id: "idol_20", name: "星屑 ぽっぷ", groupId: "grp_12", attr: "Party", favorite: false },
-        { id: "idol_21", name: "月読 ありす", groupId: "grp_9", attr: "Cool", favorite: false },
-        { id: "idol_22", name: "風間 かなで", groupId: "grp_10", attr: "Party", favorite: false },
-        { id: "idol_23", name: "鳴神 せつな", groupId: "grp_11", attr: "Cute", favorite: false },
-        { id: "idol_24", name: "太陽 にな", groupId: "grp_12", attr: "Passionate", favorite: false }
+        { id: "idol_1", name: "星野 みに", groupId: "grp_1", colorCategory: "pink", colorName: "ピンク", favorite: true, image_url: "" },
+        { id: "idol_2", name: "白銀 れい", groupId: "grp_2", colorCategory: "blue", colorName: "ブルー", favorite: true, image_url: "" },
+        { id: "idol_3", name: "紅林 ほむら", groupId: "grp_3", colorCategory: "red", colorName: "レッド", favorite: false, image_url: "" },
+        { id: "idol_4", name: "天音 ぴこ", groupId: "grp_4", colorCategory: "yellow", colorName: "イエロー", favorite: true, image_url: "" },
+        { id: "idol_5", name: "桜庭 もも", groupId: "grp_1", colorCategory: "pink", colorName: "ピンク", favorite: false, image_url: "" },
+        { id: "idol_6", name: "黒曜 しの", groupId: "grp_2", colorCategory: "purple", colorName: "パープル", favorite: false, image_url: "" },
+        { id: "idol_7", name: "獅子堂 れん", groupId: "grp_3", colorCategory: "orange", colorName: "オレンジ", favorite: true, image_url: "" },
+        { id: "idol_8", name: "夢見 ぱる", groupId: "grp_4", colorCategory: "green", colorName: "グリーン", favorite: false, image_url: "" },
+        { id: "idol_9", name: "橘 ひなた", groupId: "grp_5", colorCategory: "pink", colorName: "ピンク", favorite: false, image_url: "" },
+        { id: "idol_10", name: "藍沢 みなと", groupId: "grp_5", colorCategory: "blue", colorName: "ブルー", favorite: true, image_url: "" },
+        { id: "idol_11", name: "神楽坂 らいむ", groupId: "grp_6", colorCategory: "yellow", colorName: "イエロー", favorite: false, image_url: "" },
+        { id: "idol_12", name: "紫苑 ゆめ", groupId: "grp_6", colorCategory: "purple", colorName: "パープル", favorite: false, image_url: "" },
+        { id: "idol_13", name: "鉄砲塚 ぎん", groupId: "grp_7", colorCategory: "red", colorName: "レッド", favorite: false, image_url: "" },
+        { id: "idol_14", name: "七瀬 かりん", groupId: "grp_7", colorCategory: "orange", colorName: "オレンジ", favorite: true, image_url: "" },
+        { id: "idol_15", name: "朝霧 そら", groupId: "grp_8", colorCategory: "blue", colorName: "ブルー", favorite: false, image_url: "" },
+        { id: "idol_16", name: "百瀬 こなつ", groupId: "grp_8", colorCategory: "green", colorName: "グリーン", favorite: false, image_url: "" }
       ],
       groups: [
-        { id: "grp_1", name: "ぱすてる☆めもりー", attr: "Cute", cost: 2, size: "小", oshiBonus: 2 },
-        { id: "grp_2", name: "ノクターン・コード", attr: "Cool", cost: 3, size: "中", oshiBonus: 2 },
-        { id: "grp_3", name: "バーニング・サイレン", attr: "Passionate", cost: 3, size: "中", oshiBonus: 2 },
-        { id: "grp_4", name: "ハイパー☆ぶちあげ団", attr: "Party", cost: 2, size: "小", oshiBonus: 2 },
-        { id: "grp_5", name: "ブルーム・ストリーム", attr: "Cool", cost: 4, size: "大", oshiBonus: 2 },
-        { id: "grp_6", name: "キャンディ・シャワー", attr: "Cute", cost: 3, size: "中", oshiBonus: 2 },
-        { id: "grp_7", name: "アイアン・ビート", attr: "Passionate", cost: 4, size: "大", oshiBonus: 2 },
-        { id: "grp_8", name: "サンシャイン・カーニバル", attr: "Party", cost: 4, size: "大", oshiBonus: 2 },
-        { id: "grp_9", name: "ミルキー・ウェイブ", attr: "Cute", cost: 2, size: "小", oshiBonus: 2 },
-        { id: "grp_10", name: "サイバー・パルス", attr: "Cool", cost: 3, size: "中", oshiBonus: 2 },
-        { id: "grp_11", name: "クリムゾン・エッジ", attr: "Passionate", cost: 4, size: "大", oshiBonus: 2 },
-        { id: "grp_12", name: "トロピカル・ダッシュ", attr: "Party", cost: 2, size: "小", oshiBonus: 2 }
+        { id: "grp_1", name: "ぱすてる☆めもりー", attr: "Cute", cost: 2, size: "小", oshiBonus: 2, image_url: "" },
+        { id: "grp_2", name: "ノクターン・コード", attr: "Cool", cost: 3, size: "中", oshiBonus: 2, image_url: "" },
+        { id: "grp_3", name: "バーニング・サイレン", attr: "Passionate", cost: 3, size: "中", oshiBonus: 2, image_url: "" },
+        { id: "grp_4", name: "ハイパー☆ぶちあげ団", attr: "Party", cost: 2, size: "小", oshiBonus: 2, image_url: "" },
+        { id: "grp_5", name: "ブルーム・ストリーム", attr: "Cool", cost: 4, size: "大", oshiBonus: 2, image_url: "" },
+        { id: "grp_6", name: "キャンディ・シャワー", attr: "Cute", cost: 3, size: "中", oshiBonus: 2, image_url: "" },
+        { id: "grp_7", name: "アイアン・ビート", attr: "Passionate", cost: 4, size: "大", oshiBonus: 2, image_url: "" },
+        { id: "grp_8", name: "サンシャイン・カーニバル", attr: "Party", cost: 4, size: "大", oshiBonus: 2, image_url: "" }
       ],
       skills: [
-        {
-          id: "sk_1",
-          name: "コール＆レスポンス",
-          instantDesc: "競り同点ダイスに +1 補正",
-          idolAttachDesc: "推しグループ配置時の推しボーナス +1",
-          slotAttachDesc: "配置枠のダイス出目に +1"
-        },
-        {
-          id: "sk_2",
-          name: "鉄板セトリ保証",
-          instantDesc: "競り同点ダイスに +1 補正",
-          idolAttachDesc: "推しソロ出撃時のダイス出目 +1",
-          slotAttachDesc: "配置枠のダイス最低値を 3 に保証"
-        },
-        {
-          id: "sk_3",
-          name: "エモい転換演出",
-          instantDesc: "競り同点ダイスに +2 補正",
-          idolAttachDesc: "推しグループ配置時の推しボーナス +2",
-          slotAttachDesc: "配置枠のダイス出目に +2"
-        },
-        {
-          id: "sk_4",
-          name: "アンコール煽り",
-          instantDesc: "競り同点ダイスに +1 補正",
-          idolAttachDesc: "推しソロ出撃時のダイス最低値を 3 に保証",
-          slotAttachDesc: "配置枠のダイス出目に +1"
-        }
+        { id: "sk_1", name: "コール＆レスポンス", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +1", slotAttachDesc: "配置枠のダイス出目に +1" },
+        { id: "sk_2", name: "鉄板セトリ保証", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス出目 +1", slotAttachDesc: "配置枠のダイス最低値を 3 に保証" },
+        { id: "sk_3", name: "エモい転換演出", instantDesc: "競り同点ダイスに +2 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +2", slotAttachDesc: "配置枠のダイス出目に +2" },
+        { id: "sk_4", name: "アンコール煽り", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス最低値を 3 に保証", slotAttachDesc: "配置枠のダイス出目に +1" }
       ],
       venues: [
         { id: "v_small_1", name: "CLUB SPIN", size: "小", maxSlots: 3, budget: 7, cap: 22 },
@@ -420,23 +427,87 @@
         { id: "v_large_1", name: "GRAND ARENA", size: "大", maxSlots: 5, budget: 16, cap: 44 }
       ],
       trends: [
-        {
-          id: "tr_1",
-          name: "グラデーション・ツアー",
-          desc: "隣り合う枠が時計回りサイクル（Cute→Cool→Passionate→Party→Cute）なら1箇所につき +2pt"
-        },
-        {
-          id: "tr_2",
-          name: "寒暖差・対バンフェス",
-          desc: "隣り合う枠が対角の属性（Cute⇔Passionate / Cool⇔Party）なら1箇所につき +2pt"
-        },
-        {
-          id: "tr_3",
-          name: "オールスター大運動会",
-          desc: "タイテ内に異なる属性が3種類以上あれば +3pt、4種類すべて揃えば +6pt"
-        }
+        { id: "tr_1", name: "グラデーション・ツアー", desc: "隣り合う枠が時計回りサイクル（Cute→Cool→Passionate→Party→Cute）なら1箇所につき +2pt" },
+        { id: "tr_2", name: "寒暖差・対バンフェス", desc: "隣り合う枠が対角の属性（Cute⇔Passionate / Cool⇔Party）なら1箇所につき +2pt" },
+        { id: "tr_3", name: "オールスター大運動会", desc: "タイテ内に異なる属性が3種類以上あれば +3pt、4種類すべて揃えば +6pt" }
       ]
     };
+
+    function loadMasterFromStorageOrDefault() {
+      try {
+        const raw = localStorage.getItem(ADMIN_STORAGE_KEY);
+        if (!raw) return { data: structuredClone(INITIAL_MASTER_DATA), sourceLabel: "初期サンプルデータ" };
+        const parsed = JSON.parse(raw);
+        const groups = (parsed.groups || []).filter((g) => g.enabled !== false);
+        const groupIds = new Set(groups.map((g) => String(g.id)));
+        const idols = (parsed.idols || []).filter(
+          (i) => i.enabled !== false && (!i.groupId || groupIds.has(String(i.groupId)))
+        );
+        const venues = (parsed.venues || []).filter((v) => v.enabled !== false);
+        const skills = (parsed.skills || []).filter((s) => s.enabled !== false);
+        const trends = (parsed.trends || []).filter((t) => t.enabled !== false);
+
+        return {
+          data: {
+            groups: groups.length ? groups : structuredClone(INITIAL_MASTER_DATA.groups),
+            idols: idols.length ? idols : structuredClone(INITIAL_MASTER_DATA.idols),
+            venues: venues.length ? venues : structuredClone(INITIAL_MASTER_DATA.venues),
+            skills: skills.length ? skills : structuredClone(INITIAL_MASTER_DATA.skills),
+            trends: trends.length ? trends : structuredClone(INITIAL_MASTER_DATA.trends)
+          },
+          sourceLabel: `管理ツール保存データ（グループ${groups.length} / アイドル${idols.length}）`
+        };
+      } catch (e) {
+        console.warn("管理データ読込エラー:", e);
+        return { data: structuredClone(INITIAL_MASTER_DATA), sourceLabel: "初期サンプルデータ（読込フォールバック）" };
+      }
+    }
+
+    let masterSync = loadMasterFromStorageOrDefault();
+    let MASTER_DATA = masterSync.data;
+
+    function applyImportedMaster(parsed, label) {
+      const groups = (parsed.groups || []).filter((g) => g.enabled !== false);
+      const groupIds = new Set(groups.map((g) => String(g.id)));
+      const idols = (parsed.idols || []).filter(
+        (i) => i.enabled !== false && (!i.groupId || groupIds.has(String(i.groupId)))
+      );
+      MASTER_DATA = {
+        groups: groups.length ? groups : MASTER_DATA.groups,
+        idols: idols.length ? idols : MASTER_DATA.idols,
+        venues: (parsed.venues && parsed.venues.length) ? parsed.venues.filter((v) => v.enabled !== false) : MASTER_DATA.venues,
+        skills: (parsed.skills && parsed.skills.length) ? parsed.skills.filter((s) => s.enabled !== false) : MASTER_DATA.skills,
+        trends: (parsed.trends && parsed.trends.length) ? parsed.trends.filter((t) => t.enabled !== false) : MASTER_DATA.trends
+      };
+      setupConfig.trendId = MASTER_DATA.trends[0]?.id || "";
+      setupConfig.venueId = MASTER_DATA.venues[0]?.id || "";
+      masterSync.sourceLabel = label;
+      render();
+    }
+
+    function loadMasterJsonFile(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          applyImportedMaster(parsed, `JSON読込：${file.name}`);
+        } catch (err) {
+          alert(`JSONの読み込みに失敗しました: ${err.message}`);
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function resetToInitialMaster() {
+      localStorage.removeItem(ADMIN_STORAGE_KEY);
+      MASTER_DATA = structuredClone(INITIAL_MASTER_DATA);
+      masterSync.sourceLabel = "初期サンプルデータ";
+      setupConfig.trendId = MASTER_DATA.trends[0].id;
+      setupConfig.venueId = MASTER_DATA.venues[0].id;
+      render();
+    }
 
     // =========================================================================
     // 画面遷移・事前セットアップ状態
@@ -447,7 +518,7 @@
       venueId: MASTER_DATA.venues[0].id
     };
 
-    let screen = "title"; // "title" | "setup" | "game"
+    let screen = "title";
     let state = null;
 
     function shuffle(arr) {
@@ -478,7 +549,14 @@
     }
 
     function getGroup(groupId) {
-      return MASTER_DATA.groups.find((g) => g.id === groupId);
+      return MASTER_DATA.groups.find((g) => String(g.id) === String(groupId));
+    }
+
+    function renderMemberColorBadge(idol) {
+      const cssColor = MEMBER_COLOR_CSS[idol?.colorCategory];
+      if (!cssColor && !idol?.colorName) return "";
+      const label = idol.colorName || idol.colorCategory;
+      return `<span class="muted" style="font-size:0.78rem;">${cssColor ? `<span class="color-dot" style="background:${cssColor};"></span>` : ""}${label}</span>`;
     }
 
     function goTitle() {
@@ -487,6 +565,18 @@
     }
 
     function goSetup() {
+      // 設定画面を開くたびに管理ツールの最新保存データを同期
+      const latest = loadMasterFromStorageOrDefault();
+      if (latest.sourceLabel !== "初期サンプルデータ" || masterSync.sourceLabel === "初期サンプルデータ") {
+        MASTER_DATA = latest.data;
+        masterSync.sourceLabel = latest.sourceLabel;
+      }
+      if (!MASTER_DATA.trends.some((t) => t.id === setupConfig.trendId)) {
+        setupConfig.trendId = MASTER_DATA.trends[0]?.id || "";
+      }
+      if (!MASTER_DATA.venues.some((v) => v.id === setupConfig.venueId)) {
+        setupConfig.venueId = MASTER_DATA.venues[0]?.id || "";
+      }
       screen = "setup";
       render();
     }
@@ -513,7 +603,7 @@
     }
 
     // =========================================================================
-    // ゲーム初期化（開始直後にプレイヤー1の番パス画面を挟む）
+    // ゲーム初期化
     // =========================================================================
     function startGameFromSetup() {
       const playerCount = setupConfig.playerCount;
@@ -569,10 +659,9 @@
       const totalAuctionRounds = isSoloMode ? 0 : Math.min(2, Math.max(1, maxPossibleRounds));
 
       state = {
-        phase: 1, // 1:推し厳選, 2:スキル確認, 3:公開競り, 4:タイテ構築, 5:ライブ開演
+        phase: 1,
         isSoloMode,
         activePlayer: 0,
-        // 設定確定後、すぐにP1画面へ飛ばず「P1の番」画面を挟む
         passScreen: true,
         loserPickQueue: [],
         loserRemainingPool: [],
@@ -586,7 +675,7 @@
         auctionIndex: 0,
         totalAuctionRounds,
         logs: [
-          `開演準備完了（${isSoloMode ? "1人用モード" : `${playerCount}人対戦`}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${commonVenue.maxSlots}枠・予算${commonVenue.budget}・キャパ${commonVenue.cap}）」`
+          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${commonVenue.maxSlots}枠・予算${commonVenue.budget}・キャパ${commonVenue.cap}）」`
         ]
       };
 
@@ -705,7 +794,7 @@
         const grp = getGroup(gId);
         if (contenders.length === 1) {
           contenders[0].ownedGroups.push(grp);
-          claimedGroupIds.add(gId);
+          claimedGroupIds.add(String(gId));
           addLog(`競り：${contenders[0].name} が「${grp.name}」を単独獲得！`);
         } else {
           let bestPlayers = [];
@@ -724,7 +813,7 @@
           }
           const winner = bestPlayers[Math.floor(Math.random() * bestPlayers.length)];
           winner.ownedGroups.push(grp);
-          claimedGroupIds.add(gId);
+          claimedGroupIds.add(String(gId));
           addLog(`競り決着！${winner.name} が「${grp.name}」を獲得しました。`);
 
           for (const c of contenders) {
@@ -735,9 +824,7 @@
         }
       }
 
-      // 競りプールに残っている未獲得カード（他の人が取っていないカード）を救済対象にする
-      const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(g.id));
-
+      const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
       if (losers.length > 0 && remainingPool.length > 0) {
         state.loserPickQueue = losers;
         state.loserRemainingPool = remainingPool;
@@ -753,7 +840,7 @@
 
     function pickLoserFallbackGroup(groupId) {
       const p = state.players[state.activePlayer];
-      const idx = state.loserRemainingPool.findIndex((g) => g.id === groupId);
+      const idx = state.loserRemainingPool.findIndex((g) => String(g.id) === String(groupId));
       if (idx >= 0) {
         const [picked] = state.loserRemainingPool.splice(idx, 1);
         p.ownedGroups.push(picked);
@@ -908,7 +995,7 @@
         const oshiEntry = slot.type === "solo"
           ? slot.oshiRef
           : isGroup
-            ? player.oshis.find((o) => o.idol.groupId === slot.group.id)
+            ? player.oshis.find((o) => String(o.idol.groupId) === String(slot.group.id))
             : null;
         const oshiSk = oshiEntry?.attachedSkill;
 
@@ -921,7 +1008,7 @@
         if (slotSk?.id === "sk_3") skillFixedBonus += 2;
         if (slot.type === "solo" && oshiSk?.id === "sk_2") skillFixedBonus += 1;
 
-        const isOshiGroup = isGroup && player.oshis.some((o) => !o.onStage && o.idol.groupId === slot.group.id);
+        const isOshiGroup = isGroup && player.oshis.some((o) => !o.onStage && String(o.idol.groupId) === String(slot.group.id));
         let oshiBonus = 0;
         if (isOshiGroup) {
           oshiBonus = slot.group.oshiBonus || 2;
@@ -1017,7 +1104,7 @@
           const oshiEntry = slot.type === "solo"
             ? slot.oshiRef
             : isGroup
-              ? p.oshis.find((o) => o.idol.groupId === slot.group.id)
+              ? p.oshis.find((o) => String(o.idol.groupId) === String(slot.group.id))
               : null;
           const oshiSk = oshiEntry?.attachedSkill;
 
@@ -1030,7 +1117,7 @@
           if (slot.type === "solo" && oshiSk?.id === "sk_2") skillFixedBonus += 1;
 
           let oshiGroupBonus = 0;
-          if (isGroup && p.oshis.some((o) => !o.onStage && o.idol.groupId === slot.group.id)) {
+          if (isGroup && p.oshis.some((o) => !o.onStage && String(o.idol.groupId) === String(slot.group.id))) {
             oshiGroupBonus = slot.group.oshiBonus || 2;
             if (oshiSk?.id === "sk_1") oshiGroupBonus += 1;
             if (oshiSk?.id === "sk_3") oshiGroupBonus += 2;
@@ -1044,6 +1131,7 @@
             slotNo: idx + 1,
             label: isGroup ? slot.group.name : `${slot.idol.name}（ソロ）`,
             attr: isGroup ? slot.group.attr : "Wild",
+            colorCategory: !isGroup ? slot.idol.colorCategory : "",
             sizeMatch,
             rolls,
             bestDie,
@@ -1198,7 +1286,7 @@
           <h1>アイドルフェス・プロデューサー</h1>
           <p>
             共通のテーマとライブハウスを舞台に、推しメンの厳選・競り・タイムテーブル構築で最高スコアを目指すカードゲーム。
-            1人でのスコア試算から、複数人での駆け引きまで楽しめます。
+            データソース：<strong>${masterSync.sourceLabel}</strong>
           </p>
           <div style="display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin-top:8px;">
             <button class="primary" style="padding:12px 28px; font-size:1rem;" onclick="goSetup()">
@@ -1224,7 +1312,15 @@
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">🎛️ ゲーム設定（人数・テーマ・ライブハウス決定）</h2>
-            <button onclick="randomizeSetupStage()">🎲 テーマ＆ハコをランダム決定</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button onclick="randomizeSetupStage()">🎲 テーマ＆ハコをランダム決定</button>
+              <button onclick="resetToInitialMaster()">初期データに戻す</button>
+            </div>
+          </div>
+
+          <div class="status-strip" style="margin-bottom:14px;">
+            <div>読込中データ：<strong>${masterSync.sourceLabel}</strong></div>
+            <div>有効グループ：<strong>${MASTER_DATA.groups.length}件</strong> / 有効アイドル：<strong>${MASTER_DATA.idols.length}名</strong></div>
           </div>
 
           <h3 class="card-title" style="margin-bottom:8px;">1. プレイ人数 / モードを選択</h3>
@@ -1293,16 +1389,17 @@
               推し3名を確定して次へ
             </button>
           </div>
-          <p class="muted">配布された7名から3名を選びます。推しグループを配置するとボーナス、ソロ出撃するとコスト0・ワイルド繋ぎになります。</p>
+          <p class="muted">配布された候補から3名を選びます。推しグループを配置するとボーナス、ソロ出撃するとコスト0・ワイルド繋ぎになります。</p>
           <div class="grid-cards">
             ${p.draftIdols.map((idol) => {
               const grp = getGroup(idol.groupId);
               const selected = p.selectedDraftIds.includes(idol.id);
               return `
                 <div class="item-card ${selected ? "selected" : ""}">
-                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                  ${idol.image_url ? `<img class="card-thumb-square" src="${idol.image_url}" alt="${idol.name}" />` : ""}
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                     <strong>${idol.favorite ? "★ " : ""}${idol.name}</strong>
-                    <span class="tag attr-${idol.attr}">${ATTR_LABEL[idol.attr]}</span>
+                    ${renderMemberColorBadge(idol)}
                   </div>
                   <div class="muted">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
                   <button onclick="toggleDraftOshi('${idol.id}')">
@@ -1344,7 +1441,7 @@
       const p = state.players[state.activePlayer];
       const usedCost = getUsedCost(p);
       const remBudget = p.venue.budget - usedCost;
-      const oshiGroupIds = new Set(p.oshis.map((o) => o.idol.groupId));
+      const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
 
       return `
         <div class="card">
@@ -1355,12 +1452,13 @@
           <p class="muted">規模固定値：小+0 / 中+2 / 大+4。ハコ規模（${p.venue.size}）と一致するとダイス3個、1隣で2個、2離れで1個になります。競り負けても残りプールから1枚選べます。</p>
           <div class="grid-cards" style="margin-bottom:16px;">
             ${state.auctionPool.map((grp) => {
-              const isOshi = oshiGroupIds.has(grp.id);
+              const isOshi = oshiGroupIds.has(String(grp.id));
               const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
               const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
               const isExactBudget = grp.cost === remBudget;
               return `
                 <div class="item-card">
+                  ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
                   <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
                     <strong>${grp.name}</strong>
                     <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
@@ -1392,7 +1490,7 @@
 
     function renderAuctionLoserPick() {
       const p = state.players[state.activePlayer];
-      const oshiGroupIds = new Set(p.oshis.map((o) => o.idol.groupId));
+      const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
 
       return `
         <div class="card">
@@ -1403,11 +1501,12 @@
           <p class="muted">競り勝負で惜しくも獲得できなかったため、競りプールに残っている未獲得グループから1枚選んで手札に加えられます。</p>
           <div class="grid-cards">
             ${state.loserRemainingPool.map((grp) => {
-              const isOshi = oshiGroupIds.has(grp.id);
+              const isOshi = oshiGroupIds.has(String(grp.id));
               const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
               const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
               return `
                 <div class="item-card">
+                  ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
                   <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
                     <strong>${grp.name}</strong>
                     <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
@@ -1431,7 +1530,7 @@
       const diffClass = diff === 0 ? "ok" : "warn";
       const diffText = diff === 0 ? "ぴったり一致！" : diff > 0 ? `${diff}pt オーバー` : `${Math.abs(diff)}pt 未消化`;
       const remBudget = p.venue.budget - usedCost;
-      const oshiGroupIds = new Set(p.oshis.map((o) => o.idol.groupId));
+      const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
       const preview = evaluateTimetablePreview(p, state.trend);
       const confirmBtnText = state.isSoloMode ? "このタイテでスコア試算する" : "タイテを確定して次へ";
 
@@ -1487,6 +1586,7 @@
                   <div>
                     <strong>${title}</strong>
                     <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
+                    ${!isGroup ? renderMemberColorBadge(slot.idol) : ""}
                     <span class="muted"> ${meta}</span>
                     <div style="font-size:0.84rem; margin-top:3px;">
                       <span>🎲 ダイス${sp.diceCount}個</span>
@@ -1521,14 +1621,15 @@
           <div class="grid-cards" style="margin-bottom:16px;">
             ${p.oshis.map((o, idx) => {
               const grp = getGroup(o.idol.groupId);
-              const hasGroupInTimetable = p.timetable.some((s) => s.type === "group" && s.group.id === o.idol.groupId);
+              const hasGroupInTimetable = p.timetable.some((s) => s.type === "group" && String(s.group.id) === String(o.idol.groupId));
               return `
                 <div class="item-card">
-                  <div style="display:flex; justify-content:space-between; gap:6px;">
+                  ${o.idol.image_url ? `<img class="card-thumb-square" src="${o.idol.image_url}" alt="${o.idol.name}" />` : ""}
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                     <strong>${o.idol.name}</strong>
-                    <span class="tag attr-${o.idol.attr}">${ATTR_LABEL[o.idol.attr]}</span>
+                    ${renderMemberColorBadge(o.idol)}
                   </div>
-                  <div class="muted">所属：${grp ? `${grp.name} [${grp.size}]` : "-"}</div>
+                  <div class="muted">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
                   <div style="font-size:0.8rem;">
                     ${hasGroupInTimetable
                       ? `<span class="ok">💖 所属グループ配置中（推しボーナス発動！）</span>`
@@ -1549,12 +1650,13 @@
           <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（クリックでタイテに追加）</h3>
           <div class="grid-cards" style="margin-bottom:16px;">
             ${p.ownedGroups.map((grp, idx) => {
-              const isOshi = oshiGroupIds.has(grp.id);
+              const isOshi = oshiGroupIds.has(String(grp.id));
               const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
               const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
               const isExactBudget = grp.cost === remBudget;
               return `
                 <div class="item-card">
+                  ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
                   <div style="display:flex; justify-content:space-between; gap:6px;">
                     <strong>${grp.name}</strong>
                     <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
