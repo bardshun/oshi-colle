@@ -1012,25 +1012,38 @@ showDebug("initGame 実行");
     function renderPhase4() {
       const p = state.players[state.activePlayer];
       const usedCost = getUsedCost(p);
+      const remBudget = p.venue.budget - usedCost;
+      const oshiGroupIds = new Set(p.oshis.map((o) => o.idol.groupId));
+
       return `
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">${p.name}：第${state.auctionIndex + 1}回 公開競り（1枚指差し）</h2>
-            <span class="muted">ハコ：${p.venue.name}（枠${p.venue.maxSlots} / 予算${p.venue.budget} / 現在手札コスト${usedCost}）</span>
+            <span class="muted">ハコ：${p.venue.name}（枠${p.venue.maxSlots} / 予算${p.venue.budget} / 現在手札コスト${usedCost} / 残り目安${remBudget}）</span>
           </div>
           <p class="muted">欲しいグループを1つ選んで確定してください。他プレイヤーと被ったらダイス勝負です（枠が埋まっていても手札厳選・カット用に選べます）。</p>
           <div class="grid-cards" style="margin-bottom:16px;">
-            ${state.auctionPool.map((grp) => `
-              <div class="item-card">
-                <div style="display:flex; justify-content:space-between;">
-                  <strong>${grp.name}</strong>
-                  <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+            ${state.auctionPool.map((grp) => {
+              const isOshi = oshiGroupIds.has(grp.id);
+              const isSizeFit = grp.size === p.venue.size;
+              const isExactBudget = grp.cost === remBudget;
+              return `
+                <div class="item-card">
+                  <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
+                    <strong>${grp.name}</strong>
+                    <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                  </div>
+                  <div>コスト：<strong>${grp.cost}</strong> / 得意規模：<strong>[${grp.size}]</strong></div>
+                  <div class="muted">推しボーナス：+${grp.oshiBonus}</div>
+                  <div style="display:flex; flex-wrap:wrap; gap:4px; margin:2px 0;">
+                    ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推しグループ (+${grp.oshiBonus})</span>` : ""}
+                    ${isSizeFit ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致 (ダイス×2)</span>` : ""}
+                    ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 残り予算ジャスト</span>` : ""}
+                  </div>
+                  <button class="primary" onclick="pickAuctionGroup('${grp.id}')">これを狙う</button>
                 </div>
-                <div>コスト：<strong>${grp.cost}</strong> / 得意規模：<strong>[${grp.size}]</strong></div>
-                <div class="muted">推しボーナス：+${grp.oshiBonus}</div>
-                <button class="primary" onclick="pickAuctionGroup('${grp.id}')">これを狙う</button>
-              </div>
-            `).join("")}
+              `;
+            }).join("")}
           </div>
 
           <h3 class="card-title" style="margin-bottom:8px;">即時スキル（競りダイス補正）</h3>
@@ -1051,6 +1064,9 @@ showDebug("initGame 実行");
       const diff = usedCost - p.venue.budget;
       const diffClass = diff === 0 ? "ok" : "warn";
       const diffText = diff === 0 ? "ぴったり一致！" : diff > 0 ? `${diff}pt オーバー` : `${Math.abs(diff)}pt 未消化`;
+      const remBudget = p.venue.budget - usedCost;
+      const oshiGroupIds = new Set(p.oshis.map((o) => o.idol.groupId));
+      const preview = evaluateTimetablePreview(p, state.trend);
 
       return `
         <div class="card">
@@ -1059,11 +1075,23 @@ showDebug("initGame 実行");
             <button class="primary" onclick="finishTimetablePlayer()">タイテを確定して次へ</button>
           </div>
 
-          <div class="status-strip" style="margin-bottom:14px;">
+          <div class="status-strip" style="margin-bottom:10px;">
             <div>会場：<strong>${p.venue.name}</strong>（得意：<strong>[${p.venue.size}]</strong>）</div>
             <div>枠数：<strong>${p.timetable.length} / ${p.venue.maxSlots}</strong></div>
             <div>コスト：<strong>${usedCost} / ${p.venue.budget}</strong> <span class="${diffClass}">（${diffText}）</span></div>
             <div>キャパ上限：<strong>${p.venue.cap}pt</strong></div>
+          </div>
+
+          <div class="status-strip" style="margin-bottom:14px; background:rgba(184,107,255,0.08);">
+            <div>確定加点合計：<strong>+${preview.totalFixedAndOshi}pt</strong>（内トレンド <strong>+${preview.trendBonus}pt</strong>）</div>
+            <div>予想スコア：<strong>約 ${preview.expectedCapped}pt</strong>${preview.expectedRawTotal > p.venue.cap ? ` <span class="warn">(キャパ${p.venue.cap}上限目安)</span>` : ""}</div>
+            <div>
+              予算ズレリスク：
+              ${preview.diffCost === 0
+                ? `<span class="ok">✅ 0pt（ペナルティなし）</span>`
+                : `<span class="bad">⚠️ ${preview.diffCost}ptズレ → 予想減点 約 -${preview.expectedPenalty}pt</span>`}
+            </div>
+            <div>実質期待値：<strong>約 ${preview.expectedNet}pt</strong></div>
           </div>
 
           <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${p.venue.maxSlots}枠）</h3>
@@ -1083,6 +1111,9 @@ showDebug("initGame 実行");
               const title = isGroup ? slot.group.name : `${slot.idol.name}（ソロ出撃・コスト0）`;
               const attr = isGroup ? slot.group.attr : "Wild";
               const meta = isGroup ? `コスト${slot.group.cost} / [${slot.group.size}]` : "ワイルド属性（繋ぎ）";
+              const sp = preview.slots[idx];
+              const nextMatched = preview.pairMatches[idx];
+
               return `
                 <div class="slot-row">
                   <div class="slot-badge">第${idx + 1}枠</div>
@@ -1090,9 +1121,25 @@ showDebug("initGame 実行");
                     <strong>${title}</strong>
                     <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
                     <span class="muted"> ${meta}</span>
-                    ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.85rem;">⚡ スキル：${slot.attachedSkill.name}（${slot.attachedSkill.slotAttachDesc}）</div>` : ""}
+                    <div style="font-size:0.84rem; margin-top:3px;">
+                      ${sp.sizeMatch ? `<span class="ok">🎯 規模一致(ダイス2個)</span>` : `<span>🎲 ダイス${sp.diceCount}個</span>`}
+                      ${sp.minGuarantee ? ` / <span class="ok">最低${sp.minGuarantee}保証</span>` : ""}
+                      ${sp.oshiBonus ? ` / <span style="color:var(--accent-2);">💖 推し+${sp.oshiBonus}</span>` : ""}
+                      ${sp.fixedBonus ? ` / <span style="color:var(--ok);">⚡ 固定+${sp.fixedBonus}</span>` : ""}
+                      <span class="muted">（枠期待値 約${sp.expectedSlotScore}pt）</span>
+                    </div>
+                    ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.84rem;">⚡ スキル：${slot.attachedSkill.name}（${slot.attachedSkill.slotAttachDesc}）</div>` : ""}
+                    ${idx < p.timetable.length - 1 ? `
+                      <div style="font-size:0.8rem; margin-top:3px;">
+                        ${nextMatched
+                          ? `<span class="ok">🔗 次枠とトレンド連携成立（+2pt）</span>`
+                          : `<span class="muted">↳ 次枠とのトレンド連携：なし</span>`}
+                      </div>
+                    ` : ""}
                   </div>
-                  <div style="display:flex; gap:6px;">
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button ${idx === 0 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx - 1})">↑</button>
+                    <button ${idx === p.timetable.length - 1 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx + 1})">↓</button>
                     ${p.selectedSkillId ? `<button onclick="attachSkillToSlot(${idx})">スキル付与</button>` : ""}
                     <button class="danger" onclick="removeSlotItem(${idx})">外す</button>
                   </div>
@@ -1105,13 +1152,19 @@ showDebug("initGame 実行");
           <div class="grid-cards" style="margin-bottom:16px;">
             ${p.oshis.map((o, idx) => {
               const grp = getGroup(o.idol.groupId);
+              const hasGroupInTimetable = p.timetable.some((s) => s.type === "group" && s.group.id === o.idol.groupId);
               return `
                 <div class="item-card">
-                  <div style="display:flex; justify-content:space-between;">
+                  <div style="display:flex; justify-content:space-between; gap:6px;">
                     <strong>${o.idol.name}</strong>
                     <span class="tag attr-${o.idol.attr}">${ATTR_LABEL[o.idol.attr]}</span>
                   </div>
                   <div class="muted">所属：${grp ? grp.name : "-"}</div>
+                  <div style="font-size:0.8rem;">
+                    ${hasGroupInTimetable
+                      ? `<span class="ok">💖 所属グループ配置中（推しボーナス発動！）</span>`
+                      : `<span class="muted">未配置（ソロ出撃でワイルド繋ぎ可）</span>`}
+                  </div>
                   ${o.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem;">⚡ ${o.attachedSkill.name}（${o.attachedSkill.idolAttachDesc}）</div>` : ""}
                   <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
                     <button ${o.onStage || p.timetable.length >= p.venue.maxSlots ? "disabled" : ""} onclick="addOshiSoloToTimetable(${idx})">
@@ -1126,18 +1179,28 @@ showDebug("initGame 実行");
 
           <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（クリックでタイテに追加）</h3>
           <div class="grid-cards" style="margin-bottom:16px;">
-            ${p.ownedGroups.map((grp, idx) => `
-              <div class="item-card">
-                <div style="display:flex; justify-content:space-between;">
-                  <strong>${grp.name}</strong>
-                  <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+            ${p.ownedGroups.map((grp, idx) => {
+              const isOshi = oshiGroupIds.has(grp.id);
+              const isSizeFit = grp.size === p.venue.size;
+              const isExactBudget = grp.cost === remBudget;
+              return `
+                <div class="item-card">
+                  <div style="display:flex; justify-content:space-between; gap:6px;">
+                    <strong>${grp.name}</strong>
+                    <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                  </div>
+                  <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong></div>
+                  <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                    ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
+                    ${isSizeFit ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(×2)</span>` : ""}
+                    ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
+                  </div>
+                  <button ${p.timetable.length >= p.venue.maxSlots ? "disabled" : ""} onclick="addGroupToTimetable(${idx})">
+                    タイテに追加
+                  </button>
                 </div>
-                <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong></div>
-                <button ${p.timetable.length >= p.venue.maxSlots ? "disabled" : ""} onclick="addGroupToTimetable(${idx})">
-                  タイテに追加
-                </button>
-              </div>
-            `).join("")}
+              `;
+            }).join("")}
           </div>
 
           <h3 class="card-title" style="margin-bottom:8px;">手札スキルカード（選んでから「枠」または「推し」に付与）</h3>
@@ -1193,16 +1256,30 @@ showDebug("initGame 実行");
                     </div>
                   </div>
 
-                  <div class="muted" style="font-size:0.85rem;">
-                    ${r.slotDetails.map((s) =>
-                      `[${s.slotNo}枠:${s.label} ダイス[${s.rolls.join(",")}]→${s.bestDie} +補${s.addBonus} +推${s.oshiGroupBonus} = ${s.slotScore}pt]`
-                    ).join(" / ")}
+                  <div style="display:grid; gap:6px; margin-top:8px; font-size:0.85rem;">
+                    ${r.slotDetails.length === 0
+                      ? `<div class="muted">（配置枠なし）</div>`
+                      : r.slotDetails.map((s) => `
+                        <div style="background:rgba(255,255,255,0.03); padding:6px 10px; border-radius:8px;">
+                          <strong>第${s.slotNo}枠：${s.label}</strong>
+                          <span class="tag attr-${s.attr}">${ATTR_LABEL[s.attr]}</span>
+                          → ダイス [${s.rolls.join(", ")}] 採用 <strong>${s.bestDie}</strong>
+                          ＋ 枠/ソロ補正 <strong>${s.addBonus}</strong>
+                          ＋ 推しボーナス <strong>${s.oshiGroupBonus}</strong>
+                          ＝ <strong>${s.slotScore}pt</strong>
+                        </div>
+                      `).join("")}
                   </div>
 
-                  <div style="font-size:0.9rem; margin-top:4px;">
-                    枠合計 <strong>${r.rawPoints}pt</strong> + トレンド <strong>+${r.trendBonus}pt</strong> = ${r.beforeCap}pt
-                    ${r.capped ? `<span class="warn"> → キャパ上限 ${p.venue.cap}pt でカンスト</span>` : ""}
-                    ／ 予算ズレ（${r.diffCost} × ダイス${r.penaltyDie}）= <span class="bad">-${r.penalty}pt</span>
+                  <div style="font-size:0.9rem; margin-top:8px; padding-top:8px; border-top:1px solid var(--border);">
+                    <div>枠合計：<strong>${r.rawPoints}pt</strong> ／ トレンドボーナス：<strong>+${r.trendBonus}pt</strong> → 小計 <strong>${r.beforeCap}pt</strong></div>
+                    <div>
+                      キャパ判定：<strong>${r.afterCap}pt</strong>
+                      ${r.capped ? `<span class="warn">（上限 ${p.venue.cap}pt で ${r.beforeCap - r.afterCap}pt 切り捨て）</span>` : `<span class="ok">（上限内）</span>`}
+                    </div>
+                    <div>
+                      予算ズレ計算：使用コスト <strong>${r.usedCost}</strong> vs 予算 <strong>${p.venue.budget}</strong>（ズレ <strong>${r.diffCost}</strong>）× ペナルティダイス <strong>${r.penaltyDie}</strong> ＝ <span class="bad">-${r.penalty}pt</span>
+                    </div>
                   </div>
                 </div>
               `;
@@ -1210,6 +1287,109 @@ showDebug("initGame 実行");
           </div>
         </div>
       `;
+    }
+
+
+    function moveSlot(fromIdx, toIdx) {
+      const p = state.players[state.activePlayer];
+      if (toIdx < 0 || toIdx >= p.timetable.length) return;
+      const [item] = p.timetable.splice(fromIdx, 1);
+      p.timetable.splice(toIdx, 0, item);
+      render();
+    }
+
+    function isTrendPairMatch(trendId, attrA, attrB) {
+      if (!attrA || !attrB || attrA === "Wild" || attrB === "Wild") return false;
+      if (trendId === "tr_1") return NEXT_ATTR[attrA] === attrB;
+      if (trendId === "tr_2") return OPPOSITE_ATTR[attrA] === attrB;
+      return false;
+    }
+
+    function evaluateTimetablePreview(player, trend) {
+      const slots = player.timetable.map((slot, idx) => {
+        const isGroup = slot.type === "group";
+        const sizeMatch = isGroup && slot.group.size === player.venue.size;
+        const diceCount = sizeMatch ? 2 : 1;
+        // 1d6期待値: 3.5 / 2d6最大値期待値: 4.47
+        const expectedDie = diceCount === 2 ? 4.47 : 3.5;
+
+        const slotSk = slot.attachedSkill;
+        const oshiEntry = slot.type === "solo"
+          ? slot.oshiRef
+          : isGroup
+            ? player.oshis.find((o) => o.idol.groupId === slot.group.id)
+            : null;
+        const oshiSk = oshiEntry?.attachedSkill;
+
+        let minGuarantee = null;
+        if (slotSk?.id === "sk_2") minGuarantee = 3;
+        if (slot.type === "solo" && oshiSk?.id === "sk_4") minGuarantee = 3;
+
+        let fixedBonus = 0;
+        if (slotSk?.id === "sk_1" || slotSk?.id === "sk_4") fixedBonus += 1;
+        if (slotSk?.id === "sk_3") fixedBonus += 2;
+        if (slot.type === "solo" && oshiSk?.id === "sk_2") fixedBonus += 1;
+
+        const isOshiGroup = isGroup && player.oshis.some((o) => !o.onStage && o.idol.groupId === slot.group.id);
+        let oshiBonus = 0;
+        if (isOshiGroup) {
+          oshiBonus = slot.group.oshiBonus || 2;
+          if (oshiSk?.id === "sk_1") oshiBonus += 1;
+          if (oshiSk?.id === "sk_3") oshiBonus += 2;
+        }
+
+        const baseMinDie = minGuarantee ? Math.max(expectedDie, minGuarantee) : expectedDie;
+        const expectedSlotScore = Number((baseMinDie + fixedBonus + oshiBonus).toFixed(1));
+
+        return {
+          idx,
+          attr: isGroup ? slot.group.attr : "Wild",
+          sizeMatch,
+          diceCount,
+          minGuarantee,
+          fixedBonus,
+          oshiBonus,
+          isOshiGroup,
+          expectedSlotScore
+        };
+      });
+
+      // 枠間のトレンド成立判定
+      const pairMatches = [];
+      let trendBonus = 0;
+      for (let i = 0; i < slots.length - 1; i++) {
+        const matched = (trend.id === "tr_1" || trend.id === "tr_2") &&
+          isTrendPairMatch(trend.id, slots[i].attr, slots[i + 1].attr);
+        if (matched) trendBonus += 2;
+        pairMatches.push(matched);
+      }
+      if (trend.id === "tr_3") {
+        const uniqueReal = new Set(slots.map((s) => s.attr).filter((a) => a !== "Wild"));
+        if (uniqueReal.size >= 4) trendBonus = 6;
+        else if (uniqueReal.size >= 3) trendBonus = 3;
+      }
+
+      const totalFixedAndOshi = slots.reduce((sum, s) => sum + s.fixedBonus + s.oshiBonus, 0) + trendBonus;
+      const expectedRawTotal = Number((slots.reduce((sum, s) => sum + s.expectedSlotScore, 0) + trendBonus).toFixed(1));
+      const expectedCapped = Math.min(expectedRawTotal, player.venue.cap);
+
+      const usedCost = getUsedCost(player);
+      const diffCost = Math.abs(player.venue.budget - usedCost);
+      // 予算ズレペナルティ期待値: diffCost * 3.5
+      const expectedPenalty = Number((diffCost * 3.5).toFixed(1));
+      const expectedNet = Number((expectedCapped - expectedPenalty).toFixed(1));
+
+      return {
+        slots,
+        pairMatches,
+        trendBonus,
+        totalFixedAndOshi,
+        expectedRawTotal,
+        expectedCapped,
+        diffCost,
+        expectedPenalty,
+        expectedNet
+      };
     }
 
     initGame();
