@@ -782,7 +782,7 @@
       });
     }
 
-        // [MODIFIED] スキル確認後、1人用はタイテ構築（フェーズ4）へ、対戦は初期手札確認ステップへ遷移
+    // [MODIFIED] スキル確認後、各プレイヤーが「スキル配布→グループ配布」を1回ずつまとめて行う初期配布ステップへ遷移
     function finishSkillCheck() {
       console.log("[finishSkillCheck] 実行:", {
         activePlayer: state.activePlayer,
@@ -804,15 +804,33 @@
       state.introHandConfirm = {
         active: true,
         playerIndex: 0,
-        dealtCount: 0,
-        doneDealt: false
+        skillsDealt: false,
+        groupsDealt: false
       };
       state.passScreen = true;
-      addLog("スキル確認完了！競り前に初期手札（スキル・グループ）を確認します。");
+      addLog("スキル確認完了！各プレイヤーの初期スキル・初期グループを順番に配ります。");
       render();
     }
 
+    // [NEW] 現在のプレイヤーに初期スキルカード（規定枚数）を一括配布する
+    function dealIntroSkills() {
+      const info = state.introHandConfirm;
+      if (!info || !info.active || info.skillsDealt) return;
+      const p = state.players[info.playerIndex];
+      info.skillsDealt = true;
+      console.log("[dealIntroSkills] スキル一括配布:", { player: p.name, count: p.skills.length });
+      render();
+    }
 
+    // [NEW] 現在のプレイヤーに初期グループカード（規定枚数）を一括配布する
+    function dealIntroGroups() {
+      const info = state.introHandConfirm;
+      if (!info || !info.active || !info.skillsDealt || info.groupsDealt) return;
+      const p = state.players[info.playerIndex];
+      info.groupsDealt = true;
+      console.log("[dealIntroGroups] グループ一括配布:", { player: p.name, count: p.ownedGroups.length });
+      render();
+    }
 
     // [NEW] 山札から初期手札を1枚ずつ配る演出を進める
     function dealNextIntroCard() {
@@ -842,17 +860,17 @@
       render();
     }
 
-    // [NEW] 初期手札確認を完了し、次プレイヤーまたは第1回公開競りへ進む
+    // [MODIFIED] 現在のプレイヤーの配布＆確認を完了し、次プレイヤーまたは第1回公開競りへ進む
     function finishIntroHandCheck() {
       const info = state.introHandConfirm;
       if (!info || !info.active) return;
       const currentPlayer = state.players[info.playerIndex];
-      addLog(`${currentPlayer.name} が初期グループ手札（${currentPlayer.ownedGroups.length}枚）を確認しました。`);
+      addLog(`${currentPlayer.name} が初期スキル・初期グループ（${currentPlayer.ownedGroups.length}枚）を受け取り確認しました。`);
 
       if (info.playerIndex + 1 < state.players.length) {
         info.playerIndex += 1;
-        info.dealtCount = 0;
-        info.doneDealt = false;
+        info.skillsDealt = false;
+        info.groupsDealt = false;
         state.activePlayer = info.playerIndex;
         state.passScreen = true;
         render();
@@ -860,7 +878,7 @@
       }
 
       state.introHandConfirm = null;
-      addLog("全員の初期手札確認が完了！第1回 公開競り（フェーズ3）を開始します。");
+      addLog("全員の初期カード配布が完了！第1回 公開競り（フェーズ3）を開始します。");
       nextPass(0, 3);
     }
 
@@ -1498,62 +1516,69 @@
     // =========================================================================
     // 描画（Render）
     // =========================================================================
-        // [MODIFIED] 共通ハコ表示からキャパ上限表示を削除し、満足度青天井の案内へ変更
-        // [NEW] 競り前の山札配布演出＆初期手札確認画面の描画
+    // [MODIFIED] 「スキルを配る」→「グループを配る」の2段階で1回ずつ規定枚数を配る画面
     function renderIntroHandScreen() {
       const info = state.introHandConfirm;
       const p = state.players[info.playerIndex];
       const skillCount = p.skills.length;
-      const visibleSkills = p.skills.slice(0, Math.min(info.dealtCount, skillCount));
-      const groupDealtCount = Math.max(0, info.dealtCount - skillCount);
-      const visibleGroups = p.ownedGroups.slice(0, groupDealtCount);
-      const totalCards = skillCount + p.ownedGroups.length;
+      const groupCount = p.ownedGroups.length;
+      const allDone = info.skillsDealt && info.groupsDealt;
 
       return `
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">${p.name}：初期手札の配布＆確認（${info.dealtCount}/${totalCards}枚）</h2>
+            <h2 class="card-title">${p.name}：初期カード配布（スキル${skillCount}枚 / グループ${groupCount}枚）</h2>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              ${!info.doneDealt ? `
-                <button class="primary" onclick="dealNextIntroCard()">🃏 山札から1枚配る</button>
-                <button onclick="skipIntroDealAnimation()">まとめて配る</button>
+              ${!info.skillsDealt ? `
+                <button class="primary" onclick="dealIntroSkills()">⚡ スキルカードを配る（${skillCount}枚）</button>
+              ` : !info.groupsDealt ? `
+                <button class="primary" onclick="dealIntroGroups()">🎤 グループカードを配る（${groupCount}枚）</button>
               ` : `
-                <button class="primary" onclick="finishIntroHandCheck()">手札を確認して競りへ進む →</button>
+                <button class="primary" onclick="finishIntroHandCheck()">
+                  ${info.playerIndex + 1 < state.players.length ? "確認完了・次のプレイヤーへ →" : "確認完了・第1回競りへ進む →"}
+                </button>
               `}
             </div>
           </div>
-          <p class="muted">
-            競りで狙うグループを決める前に、今手元にあるスキルカードと初期グループカードを確認しましょう。
-          </p>
 
-          <h3 class="card-title" style="margin-bottom:8px;">⚡ 初期スキルカード（${visibleSkills.length}/${skillCount}枚）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">
+            ⚡ 初期スキルカード ${info.skillsDealt ? `（${skillCount}枚 配布済）` : "（未配布）"}
+          </h3>
           <div class="grid-cards" style="margin-bottom:16px;">
-            ${visibleSkills.map((sk) => `
-              <div class="item-card">
-                <strong>⚡ ${sk.name}</strong>
-                <div class="muted" style="font-size:0.8rem;">競り即時：${sk.instantDesc}</div>
-                <div class="muted" style="font-size:0.8rem;">推し付与：${sk.idolAttachDesc}</div>
-                <div class="muted" style="font-size:0.8rem;">枠付与：${sk.slotAttachDesc}</div>
-              </div>
-            `).join("")}
+            ${!info.skillsDealt
+              ? `<div class="muted" style="font-size:0.85rem;">「スキルカードを配る」を押すと${skillCount}枚が配られます。</div>`
+              : p.skills.map((sk) => `
+                  <div class="item-card">
+                    <strong>⚡ ${sk.name}</strong>
+                    <div class="muted" style="font-size:0.8rem;">競り即時：${sk.instantDesc}</div>
+                    <div class="muted" style="font-size:0.8rem;">推し付与：${sk.idolAttachDesc}</div>
+                    <div class="muted" style="font-size:0.8rem;">枠付与：${sk.slotAttachDesc}</div>
+                  </div>
+                `).join("")}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">🎤 初期グループカード（${visibleGroups.length}/${p.ownedGroups.length}枚）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">
+            🎤 初期グループカード ${info.groupsDealt ? `（${groupCount}枚 配布済）` : "（未配布）"}
+          </h3>
           <div class="grid-cards">
-            ${visibleGroups.map((grp) => `
-              <div class="item-card">
-                ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
-                <div style="display:flex; justify-content:space-between; gap:6px;">
-                  <strong>${grp.name}</strong>
-                  <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-                </div>
-                <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（推し+${grp.oshiBonus}）</div>
-              </div>
-            `).join("")}
+            ${!info.groupsDealt
+              ? `<div class="muted" style="font-size:0.85rem;">${info.skillsDealt ? `「グループカードを配る」を押すと${groupCount}枚が配られます。` : "先にスキルカードを配ってください。"}</div>`
+              : p.ownedGroups.map((grp) => `
+                  <div class="item-card">
+                    ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+                    <div style="display:flex; justify-content:space-between; gap:6px;">
+                      <strong>${grp.name}</strong>
+                      <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                    </div>
+                    <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（推し+${grp.oshiBonus}）</div>
+                  </div>
+                `).join("")}
           </div>
+          ${allDone ? `<div class="ok" style="margin-top:12px; font-size:0.85rem;">✅ 初期カードの配布が完了しました。手札を確認して次へ進んでください。</div>` : ""}
         </div>
       `;
     }
+
 
     // [MODIFIED] 初期手札確認ステップ（introHandConfirm）および1枠ずつのライブ公開分岐に対応
     function render() {
