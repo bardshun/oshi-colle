@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.1 MASTER SYNC</span>
+      <span class="brand-badge">v4.2 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -768,16 +768,84 @@
     // =========================================================================
     // フェーズ2：スキルカード確認
     // =========================================================================
+        // [MODIFIED] スキル確認後、山札配布演出つきの初期グループ手札確認ステップへ遷移
     function finishSkillCheck() {
+      console.log("[finishSkillCheck] 実行:", {
+        activePlayer: state.activePlayer,
+        playerCount: state.players.length,
+        isSoloMode: state.isSoloMode
+      });
+
       if (state.activePlayer + 1 < state.players.length) {
         nextPass(state.activePlayer + 1, 2);
-      } else if (state.isSoloMode || state.totalAuctionRounds === 0) {
+        return;
+      }
+
+      if (state.isSoloMode || state.totalAuctionRounds === 0) {
         addLog("1人用試算モード：公開競りをスキップし、タイムテーブル構築（フェーズ4）へ進みます。");
         nextPass(0, 4);
-      } else {
-        addLog("スキル確認完了！第1回 公開競り（フェーズ3）を開始します。");
-        nextPass(0, 3);
+        return;
       }
+
+      state.introHandConfirm = {
+        active: true,
+        playerIndex: 0,
+        dealtCount: 0,
+        doneDealt: false
+      };
+      state.passScreen = true;
+      addLog("スキル確認完了！競り前に初期手札（スキル・グループ）を確認します。");
+      render();
+    }
+
+    // [NEW] 山札から初期手札を1枚ずつ配る演出を進める
+    function dealNextIntroCard() {
+      const info = state.introHandConfirm;
+      if (!info || !info.active) return;
+      const p = state.players[info.playerIndex];
+      const totalCards = p.skills.length + p.ownedGroups.length;
+
+      if (info.dealtCount < totalCards) {
+        info.dealtCount += 1;
+        console.log("[dealNextIntroCard] 配布進行:", { player: p.name, dealtCount: info.dealtCount, totalCards });
+      }
+      if (info.dealtCount >= totalCards) {
+        info.doneDealt = true;
+      }
+      render();
+    }
+
+    // [NEW] 山札配布演出を一括完了する
+    function skipIntroDealAnimation() {
+      const info = state.introHandConfirm;
+      if (!info || !info.active) return;
+      const p = state.players[info.playerIndex];
+      info.dealtCount = p.skills.length + p.ownedGroups.length;
+      info.doneDealt = true;
+      console.log("[skipIntroDealAnimation] 一括配布完了:", { player: p.name });
+      render();
+    }
+
+    // [NEW] 初期手札確認を完了し、次プレイヤーまたは第1回公開競りへ進む
+    function finishIntroHandCheck() {
+      const info = state.introHandConfirm;
+      if (!info || !info.active) return;
+      const currentPlayer = state.players[info.playerIndex];
+      addLog(`${currentPlayer.name} が初期グループ手札（${currentPlayer.ownedGroups.length}枚）を確認しました。`);
+
+      if (info.playerIndex + 1 < state.players.length) {
+        info.playerIndex += 1;
+        info.dealtCount = 0;
+        info.doneDealt = false;
+        state.activePlayer = info.playerIndex;
+        state.passScreen = true;
+        render();
+        return;
+      }
+
+      state.introHandConfirm = null;
+      addLog("全員の初期手札確認が完了！第1回 公開競り（フェーズ3）を開始します。");
+      nextPass(0, 3);
     }
 
     // =========================================================================
@@ -1123,7 +1191,143 @@
     // フェーズ5：ライブ開演
     // =========================================================================
         // [MODIFIED] キャパ上限を廃止し、満足度小計から予算ズレペナルティを引いて最終スコアを確定
+        // [NEW] サイコロ回転アニメーションの更新（停止中・自動送り中は停止）
+    function startDiceSpinTicker() {
+      stopDiceSpinTicker();
+      state.diceSpinTimer = setInterval(() => {
+        if (!state || state.phase !== 5 || !state.liveReveal || state.liveReveal.finishedAll) {
+          stopDiceSpinTicker();
+          return;
+        }
+        if (state.liveReveal.isSpinning) {
+          state.liveReveal.spinFaces = Array.from({ length: 3 }, () => rollDie());
+          render();
+        }
+      }, 90);
+    }
+
+    // [NEW] サイコロ回転タイマーおよび自動送りタイマーを解除
+    function stopDiceSpinTicker() {
+      if (state && state.diceSpinTimer) {
+        clearInterval(state.diceSpinTimer);
+        state.diceSpinTimer = null;
+      }
+      if (state && state.autoPlayTimer) {
+        clearTimeout(state.autoPlayTimer);
+        state.autoPlayTimer = null;
+      }
+    }
+
+    // [NEW] 現在の枠のサイコロを停止してスコアを確定し、次枠または自動送りへ進める
+    function stopCurrentSlotDice() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.finishedAll || !rev.isSpinning) return;
+
+      const p = state.players[rev.playerIdx];
+      const slotDetail = p.result.slotDetails[rev.slotIdx];
+      rev.isSpinning = false;
+      rev.revealedCount = rev.slotIdx + 1;
+
+      console.log("[stopCurrentSlotDice] 枠確定:", {
+        player: p.name,
+        slotNo: slotDetail?.slotNo,
+        bestDie: slotDetail?.bestDie,
+        slotScore: slotDetail?.slotScore,
+        autoMode: rev.autoMode
+      });
+
+      if (rev.autoMode) {
+        scheduleAutoAdvance();
+      }
+      render();
+    }
+
+    // [NEW] 確定済みの枠を次へ進める（全枠終了時は次プレイヤーまたは全体結果へ）
+    function advanceLiveRevealStep() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.finishedAll) return;
+
+      if (rev.isSpinning) {
+        stopCurrentSlotDice();
+        return;
+      }
+
+      const p = state.players[rev.playerIdx];
+      const totalSlots = p.result.slotDetails.length;
+
+      if (rev.slotIdx + 1 < totalSlots) {
+        rev.slotIdx += 1;
+        rev.isSpinning = true;
+        rev.spinFaces = Array.from({ length: 3 }, () => rollDie());
+        console.log("[advanceLiveRevealStep] 次枠公開:", { player: p.name, nextSlotIdx: rev.slotIdx });
+        if (rev.autoMode) scheduleAutoAdvance();
+        render();
+        return;
+      }
+
+      if (rev.playerIdx + 1 < state.players.length) {
+        rev.playerIdx += 1;
+        rev.slotIdx = 0;
+        const nextP = state.players[rev.playerIdx];
+        if (nextP.result.slotDetails.length === 0) {
+          rev.revealedCount = 0;
+          rev.isSpinning = false;
+          if (rev.autoMode) scheduleAutoAdvance();
+        } else {
+          rev.revealedCount = 0;
+          rev.isSpinning = true;
+          rev.spinFaces = Array.from({ length: 3 }, () => rollDie());
+          if (rev.autoMode) scheduleAutoAdvance();
+        }
+        console.log("[advanceLiveRevealStep] 次プレイヤー公開:", { nextPlayer: nextP.name });
+        render();
+        return;
+      }
+
+      rev.finishedAll = true;
+      rev.isSpinning = false;
+      stopDiceSpinTicker();
+      addLog("全プレイヤーのタイムテーブル公開が完了しました！");
+      render();
+    }
+
+    // [NEW] 途中から自動送りモードに切り替える
+    function enableLiveAutoMode() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.finishedAll || rev.autoMode) return;
+      rev.autoMode = true;
+      console.log("[enableLiveAutoMode] 自動送りモードへ切替");
+      if (!rev.isSpinning) {
+        advanceLiveRevealStep();
+      } else {
+        scheduleAutoAdvance();
+      }
+      render();
+    }
+
+    // [NEW] 自動送りタイマーのスケジュール
+    function scheduleAutoAdvance() {
+      if (state.autoPlayTimer) {
+        clearTimeout(state.autoPlayTimer);
+      }
+      const rev = state?.liveReveal;
+      if (!rev || !rev.autoMode || rev.finishedAll) return;
+
+      const delay = rev.isSpinning ? 650 : 550;
+      state.autoPlayTimer = setTimeout(() => {
+        if (!state || state.phase !== 5 || !state.liveReveal || !state.liveReveal.autoMode) return;
+        if (state.liveReveal.isSpinning) {
+          stopCurrentSlotDice();
+        } else {
+          advanceLiveRevealStep();
+        }
+      }, delay);
+    }
+
+    // [MODIFIED] スコア算出後に1枠ずつのサイコロ演出状態（liveReveal）を初期化
     function runLivePerformance() {
+      stopDiceSpinTicker();
+
       for (const p of state.players) {
         let rawPoints = 0;
         const slotDetails = [];
@@ -1170,6 +1374,7 @@
             label: isGroup ? slot.group.name : `${slot.idol.name}（ソロ）`,
             attr: isGroup ? slot.group.attr : "Wild",
             colorCategory: !isGroup ? slot.idol.colorCategory : "",
+            diceCount,
             sizeMatch,
             rolls,
             bestDie,
@@ -1224,17 +1429,87 @@
         });
       }
 
+      const firstHasSlots = state.players[0]?.result?.slotDetails?.length > 0;
+      state.liveReveal = {
+        playerIdx: 0,
+        slotIdx: 0,
+        revealedCount: 0,
+        isSpinning: Boolean(firstHasSlots),
+        spinFaces: Array.from({ length: 3 }, () => rollDie()),
+        autoMode: false,
+        finishedAll: false
+      };
+
       state.phase = 5;
       state.passScreen = false;
-      addLog("ライブ開演・最終満足度スコアが確定しました！");
+      addLog("ライブ開演！1枠ずつサイコロで公開を開始します。");
+      startDiceSpinTicker();
       render();
     }
+
 
 
     // =========================================================================
     // 描画（Render）
     // =========================================================================
         // [MODIFIED] 共通ハコ表示からキャパ上限表示を削除し、満足度青天井の案内へ変更
+        // [NEW] 競り前の山札配布演出＆初期手札確認画面の描画
+    function renderIntroHandScreen() {
+      const info = state.introHandConfirm;
+      const p = state.players[info.playerIndex];
+      const skillCount = p.skills.length;
+      const visibleSkills = p.skills.slice(0, Math.min(info.dealtCount, skillCount));
+      const groupDealtCount = Math.max(0, info.dealtCount - skillCount);
+      const visibleGroups = p.ownedGroups.slice(0, groupDealtCount);
+      const totalCards = skillCount + p.ownedGroups.length;
+
+      return `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">${p.name}：初期手札の配布＆確認（${info.dealtCount}/${totalCards}枚）</h2>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              ${!info.doneDealt ? `
+                <button class="primary" onclick="dealNextIntroCard()">🃏 山札から1枚配る</button>
+                <button onclick="skipIntroDealAnimation()">まとめて配る</button>
+              ` : `
+                <button class="primary" onclick="finishIntroHandCheck()">手札を確認して競りへ進む →</button>
+              `}
+            </div>
+          </div>
+          <p class="muted">
+            競りで狙うグループを決める前に、今手元にあるスキルカードと初期グループカードを確認しましょう。
+          </p>
+
+          <h3 class="card-title" style="margin-bottom:8px;">⚡ 初期スキルカード（${visibleSkills.length}/${skillCount}枚）</h3>
+          <div class="grid-cards" style="margin-bottom:16px;">
+            ${visibleSkills.map((sk) => `
+              <div class="item-card">
+                <strong>⚡ ${sk.name}</strong>
+                <div class="muted" style="font-size:0.8rem;">競り即時：${sk.instantDesc}</div>
+                <div class="muted" style="font-size:0.8rem;">推し付与：${sk.idolAttachDesc}</div>
+                <div class="muted" style="font-size:0.8rem;">枠付与：${sk.slotAttachDesc}</div>
+              </div>
+            `).join("")}
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">🎤 初期グループカード（${visibleGroups.length}/${p.ownedGroups.length}枚）</h3>
+          <div class="grid-cards">
+            ${visibleGroups.map((grp) => `
+              <div class="item-card">
+                ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+                <div style="display:flex; justify-content:space-between; gap:6px;">
+                  <strong>${grp.name}</strong>
+                  <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                </div>
+                <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（推し+${grp.oshiBonus}）</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    // [MODIFIED] 初期手札確認ステップ（introHandConfirm）および1枠ずつのライブ公開分岐に対応
     function render() {
       const app = document.getElementById("app");
 
@@ -1292,14 +1567,17 @@
       if (state.passScreen && state.phase < 5) {
         const nextP = state.players[state.activePlayer];
         const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
+        const isIntroHandTurn = Boolean(state.introHandConfirm && state.introHandConfirm.active);
         bodyHtml = `
           <div class="pass-screen">
-            <p class="muted">${isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
+            <p class="muted">${isIntroHandTurn ? "競り前・初期手札確認パス＆スルー画面" : isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
             <h2>次は <strong>${nextP.name}</strong> の番です</h2>
             <p class="muted">他のプレイヤーは画面を見ないようご注意ください。</p>
             <button class="primary" onclick="confirmPass()">${nextP.name} の手番を開始する</button>
           </div>
         `;
+      } else if (state.introHandConfirm && state.introHandConfirm.active && state.phase === 2) {
+        bodyHtml = renderIntroHandScreen();
       } else if (state.phase === 1) {
         bodyHtml = renderPhase1();
       } else if (state.phase === 2) {
@@ -1323,7 +1601,6 @@
 
       app.innerHTML = phaseBarHtml + commonStageHtml + bodyHtml + logHtml;
     }
-
 
     function renderTitleScreen() {
       return `
@@ -1763,16 +2040,79 @@
       `;
     }
 
-
-        // [MODIFIED] キャパ上限切り捨て表示を削除し、満足度小計から予算ズレ減点を引く内訳を表示
+    // [MODIFIED] 1枠ずつのサイコロ回転・停止・自動送り切替、および終了後のベンチ控え手札公開に対応
     function renderPhase5() {
+      const rev = state.liveReveal;
+      const headingText = state.isSoloMode ? "📊 1人用スコア試算・結果" : "🎤 ライブ開演・ステージ公開";
+
+      if (rev && !rev.finishedAll) {
+        const currentP = state.players[rev.playerIdx];
+        const r = currentP.result;
+        const currentSlot = r.slotDetails[rev.slotIdx];
+        const spinningDice = currentSlot
+          ? rev.spinFaces.slice(0, currentSlot.diceCount)
+          : [];
+
+        return `
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">${headingText} — ${currentP.name}（${rev.playerIdx + 1}/${state.players.length}人目）</h2>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="${rev.autoMode ? "active-pill" : ""}" onclick="enableLiveAutoMode()">
+                  ${rev.autoMode ? "⏩ 自動送りモード中" : "⏩ 以降は自動送りに切替"}
+                </button>
+                ${currentSlot ? (
+                  rev.isSpinning
+                    ? `<button class="primary" onclick="stopCurrentSlotDice()">🎲 サイコロを止めて確定！</button>`
+                    : `<button class="primary" onclick="advanceLiveRevealStep()">次の枠へ進む →</button>`
+                ) : `
+                  <button class="primary" onclick="advanceLiveRevealStep()">次へ進む →</button>
+                `}
+              </div>
+            </div>
+
+            ${currentSlot ? `
+              <div class="item-card" style="padding:16px; margin-bottom:14px; border-color:var(--accent);">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <div>
+                    <span class="tag">公開中：第${currentSlot.slotNo}枠</span>
+                    <strong style="font-size:1.1rem; margin-left:6px;">${currentSlot.label}</strong>
+                    <span class="tag attr-${currentSlot.attr}">${ATTR_LABEL[currentSlot.attr]}</span>
+                  </div>
+                  <div style="font-size:1.05rem; font-weight:700;">
+                    ${rev.isSpinning
+                      ? `🎲 回転中... [${spinningDice.join(" / ")}]`
+                      : `確定：出目 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong> ＝ <span class="ok">${currentSlot.slotScore}pt</span>`}
+                  </div>
+                </div>
+              </div>
+            ` : `<div class="muted" style="margin-bottom:14px;">（このプレイヤーの配置枠はありません）</div>`}
+
+            <h3 class="card-title" style="margin-bottom:8px;">確定済みの枠（${rev.revealedCount}/${r.slotDetails.length}枠）</h3>
+            <div style="display:grid; gap:6px; font-size:0.85rem;">
+              ${r.slotDetails.slice(0, rev.revealedCount).map((s) => `
+                <div style="background:rgba(255,255,255,0.03); padding:6px 10px; border-radius:8px;">
+                  <strong>第${s.slotNo}枠：${s.label}</strong>
+                  <span class="tag attr-${s.attr}">${ATTR_LABEL[s.attr]}</span>
+                  → ダイス [${s.rolls.join(", ")}] 採用 <strong>${s.bestDie}</strong>
+                  ＋ 規模固定 <strong>${s.sizeBaseFixed}</strong>
+                  ＋ スキル <strong>${s.skillFixedBonus}</strong>
+                  ＋ 推し <strong>${s.oshiGroupBonus}</strong>
+                  ＝ <strong>${s.slotScore}pt</strong>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      }
+
       const sorted = [...state.players].sort((a, b) => b.result.finalScore - a.result.finalScore);
-      const headingText = state.isSoloMode ? "📊 1人用スコア試算・結果" : "🏆 ライブ開演・最終結果";
+      const finalHeading = state.isSoloMode ? "📊 1人用スコア試算・最終結果" : "🏆 ライブ開演・最終結果＆手札公開";
 
       return `
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">${headingText}</h2>
+            <h2 class="card-title">${finalHeading}</h2>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button onclick="goSetup()">条件を変えて再挑戦</button>
               <button class="primary" onclick="startGameFromSetup()">もう一度遊ぶ</button>
@@ -1808,6 +2148,19 @@
                           ＝ <strong>${s.slotScore}pt</strong>
                         </div>
                       `).join("")}
+                  </div>
+
+                  <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
+                    <div class="muted" style="font-size:0.82rem; margin-bottom:6px;">
+                      🃏 手札公開（ベンチ控え・未使用グループ ${p.ownedGroups.length}枚）
+                    </div>
+                    ${p.ownedGroups.length === 0
+                      ? `<div class="muted" style="font-size:0.82rem;">（ベンチ控えカードなし）</div>`
+                      : `<div style="display:flex; flex-wrap:wrap; gap:6px;">
+                          ${p.ownedGroups.map((g) => `
+                            <span class="tag attr-${g.attr}">${g.name}（コスト${g.cost} / [${g.size}]）</span>
+                          `).join("")}
+                        </div>`}
                   </div>
 
                   <div style="font-size:0.9rem; margin-top:8px; padding-top:8px; border-top:1px solid var(--border);">
