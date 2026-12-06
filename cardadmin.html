@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>アイドルフェス・プロデューサー｜データ作成・管理画面</title>
+  <!-- 既存の共通JSがある場合はパスを合わせて読み込んでください -->
+  <script src="js/common.js"></script>
+  <style>
+    :root {
+      --bg: #0f0d16;
+      --panel: #191526;
+      --panel-2: #231d36;
+      --border: #362c54;
+      --text: #f3effc;
+      --muted: #a69cc2;
+      --accent: #b86bff;
+      --accent-2: #ff6ec7;
+      --ok: #38d996;
+      --warn: #ffb020;
+      --bad: #ff5c77;
+      --cute: #ff77b7;
+      --cool: #58a6ff;
+      --passionate: #ff9f43;
+      --party: #ffd43b;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      background: radial-gradient(circle at top, #211838 0%, var(--bg) 60%);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      background: rgba(25, 21, 38, 0.94);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(8px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+    }
+    .brand-badge {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    input[type="text"], input[type="number"], select, button {
+      font-family: inherit;
+      font-size: 0.88rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 7px 10px;
+    }
+    button {
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), #8b4dff);
+      border-color: transparent;
+      font-weight: 700;
+      color: #fff;
+    }
+    button.ok-btn {
+      background: rgba(56, 217, 150, 0.16);
+      border-color: var(--ok);
+      color: var(--ok);
+      font-weight: 700;
+    }
+    button.danger {
+      border-color: var(--bad);
+      color: #ff9aa9;
+    }
+
+    main {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-weight: 700;
+    }
+    .tab-btn.active {
+      background: rgba(184, 107, 255, 0.22);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+    }
+
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .member-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 12px;
+    }
+
+    .edit-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: 0.15s ease;
+    }
+    .edit-card.disabled-card {
+      opacity: 0.45;
+      filter: grayscale(0.7);
+    }
+
+    .group-thumb {
+      height: 120px;
+      background: #120f1d;
+      position: relative;
+      overflow: hidden;
+    }
+    .group-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .member-thumb {
+      aspect-ratio: 1 / 1;
+      background: #120f1d;
+      position: relative;
+      overflow: hidden;
+    }
+    .member-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .badge-overlay {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(15, 13, 22, 0.85);
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      max-width: 65%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .toggle-overlay {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+    }
+
+    .card-body {
+      padding: 12px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 78px 1fr;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.83rem;
+    }
+
+    .tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      font-weight: 600;
+    }
+    .attr-Cute { color: var(--cute); border: 1px solid rgba(255, 119, 183, 0.4); }
+    .attr-Cool { color: var(--cool); border: 1px solid rgba(88, 166, 255, 0.4); }
+    .attr-Passionate { color: var(--passionate); border: 1px solid rgba(255, 159, 67, 0.4); }
+    .attr-Party { color: var(--party); border: 1px solid rgba(255, 212, 59, 0.4); }
+
+    .color-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 4px;
+      vertical-align: middle;
+      border: 1px solid rgba(255,255,255,0.4);
+    }
+
+    .status-msg {
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(184, 107, 255, 0.12);
+      border: 1px solid var(--accent);
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>🛠️ アイドルフェス・データ管理ツール</span>
+      <span class="brand-badge">ADMIN / MASTER BUILDER</span>
+    </div>
+    <div class="toolbar">
+      <button class="primary" onclick="importFromSupabase()">☁️ 本番DB（Supabase）から取込</button>
+      <button class="ok-btn" onclick="exportMasterJson()">📥 ゲーム用JSONダウンロード</button>
+      <button onclick="copyMasterJson()">📋 JSONコピー</button>
+      <button onclick="document.getElementById('jsonFileInput').click()">📂 JSON読込</button>
+      <input type="file" id="jsonFileInput" accept=".json" style="display:none;" onchange="importFromJsonFile(event)" />
+    </div>
+  </header>
+
+  <main id="app"></main>
+
+  <script>
+    const STORAGE_KEY = "idol_fes_custom_master_v1";
+
+    const ATTR_OPTIONS = [
+      { value: "Cute", label: "💖 王道ポップス (Cute)" },
+      { value: "Cool", label: "💙 楽曲派/エレクトロ (Cool)" },
+      { value: "Passionate", label: "🖤 ラウド/ロック (Passionate)" },
+      { value: "Party", label: "💛 ライブ特化/沸き (Party)" }
+    ];
+
+    const SIZE_OPTIONS = [
+      { value: "小", label: "小（地底 / 固定+0）" },
+      { value: "中", label: "中（地下 / 固定+2）" },
+      { value: "大", label: "大（メジャー / 固定+4）" }
+    ];
+
+    // カード表示（装飾用）のメンバーカラー定義（ゲーム効果なし）
+    const MEMBER_COLOR_CSS = {
+      red: "#ef4444",
+      blue: "#3b82f6",
+      green: "#10b981",
+      yellow: "#f59e0b",
+      pink: "#ec4899",
+      purple: "#a855f7",
+      orange: "#f97316",
+      white: "#e2e8f0",
+      black: "#3f3f46"
+    };
+
+    const DEFAULT_MASTER = {
+      groups: [
+        { id: "grp_1", name: "ぱすてる☆めもりー", attr: "Cute", cost: 2, size: "小", oshiBonus: 2, category: "idol", image_url: "", enabled: true },
+        { id: "grp_2", name: "ノクターン・コード", attr: "Cool", cost: 3, size: "中", oshiBonus: 2, category: "idol", image_url: "", enabled: true },
+        { id: "grp_3", name: "バーニング・サイレン", attr: "Passionate", cost: 3, size: "中", oshiBonus: 2, category: "idol", image_url: "", enabled: true },
+        { id: "grp_4", name: "ハイパー☆ぶちあげ団", attr: "Party", cost: 2, size: "小", oshiBonus: 2, category: "idol", image_url: "", enabled: true }
+      ],
+      idols: [
+        { id: "idol_1", name: "星野 みに", groupId: "grp_1", colorCategory: "pink", colorName: "ベビーピンク", favorite: true, category: "idol", image_url: "", enabled: true },
+        { id: "idol_2", name: "白銀 れい", groupId: "grp_2", colorCategory: "blue", colorName: "アイスブルー", favorite: true, category: "idol", image_url: "", enabled: true }
+      ],
+      venues: [
+        { id: "v_small_1", name: "CLUB SPIN", size: "小", maxSlots: 3, budget: 7, cap: 22, enabled: true },
+        { id: "v_mid_1", name: "HALL CROSS", size: "中", maxSlots: 4, budget: 11, cap: 32, enabled: true },
+        { id: "v_large_1", name: "GRAND ARENA", size: "大", maxSlots: 5, budget: 16, cap: 44, enabled: true }
+      ],
+      skills: [
+        { id: "sk_1", name: "コール＆レスポンス", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +1", slotAttachDesc: "配置枠のダイス出目に +1", enabled: true },
+        { id: "sk_2", name: "鉄板セトリ保証", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス出目 +1", slotAttachDesc: "配置枠のダイス最低値を 3 に保証", enabled: true },
+        { id: "sk_3", name: "エモい転換演出", instantDesc: "競り同点ダイスに +2 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +2", slotAttachDesc: "配置枠のダイス出目に +2", enabled: true },
+        { id: "sk_4", name: "アンコール煽り", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス最低値を 3 に保証", slotAttachDesc: "配置枠のダイス出目に +1", enabled: true }
+      ],
+      trends: [
+        { id: "tr_1", name: "グラデーション・ツアー", desc: "隣り合う枠が時計回りサイクル（Cute→Cool→Passionate→Party→Cute）なら1箇所につき +2pt", enabled: true },
+        { id: "tr_2", name: "寒暖差・対バンフェス", desc: "隣り合う枠が対角の属性（Cute⇔Passionate / Cool⇔Party）なら1箇所につき +2pt", enabled: true },
+        { id: "tr_3", name: "オールスター大運動会", desc: "タイテ内に異なる属性が3種類以上あれば +3pt、4種類すべて揃えば +6pt", enabled: true }
+      ]
+    };
+
+    let masterData = loadFromStorage() || structuredClone(DEFAULT_MASTER);
+    let uiState = {
+      tab: "groups", // "groups" | "idols" | "venues"
+      search: "",
+      categoryFilter: "idol_only",
+      onlyEnabled: false,
+      statusMessage: "ローカル保存データ（または初期データ）を表示中です。「本番DB（Supabase）から取込」で実データを読み込めます。"
+    };
+
+    function loadFromStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        console.warn("localStorage読込失敗:", e);
+        return null;
+      }
+    }
+
+    function saveToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(masterData));
+      } catch (e) {
+        console.warn("localStorage保存失敗:", e);
+      }
+    }
+
+    // =========================================================================
+    // 本番Supabase（loadGroups / fetchCommonMembers 相当）からの取り込み
+    // =========================================================================
+    async function importFromSupabase() {
+      const client = window.supabase || (typeof supabase !== "undefined" ? supabase : null);
+      if (!client) {
+        uiState.statusMessage = "⚠️ Supabaseクライアントが見つかりません。共通JS（common.js）を読み込んだ状態で開くか、JSONファイルを読み込んでください。";
+        render();
+        return;
+      }
+
+      uiState.statusMessage = "⏳ 本番DBからグループ・メンバー・お気に入り画像を取得中...";
+      render();
+
+      try {
+        const user = (await client.auth.getUser())?.data?.user;
+        const [groupsRes, membersRes, settingsRes] = await Promise.all([
+          client.from("groups").select("*").order("name"),
+          client.from("members").select(`*, groups(*), member_images(id, image_url, is_default)`).order("name"),
+          user
+            ? client.from("user_member_settings").select("member_id, is_hidden, favorite_image_id").eq("user_id", user.id)
+            : Promise.resolve({ data: [] })
+        ]);
+
+        if (groupsRes.error) throw groupsRes.error;
+        if (membersRes.error) throw membersRes.error;
+
+        const rawGroups = groupsRes.data || [];
+        const rawMembers = membersRes.data || [];
+        const settingsMap = new Map((settingsRes.data || []).map((s) => [String(s.member_id), s]));
+
+        const prevGroupMap = new Map(masterData.groups.map((g) => [String(g.id), g]));
+        const prevIdolMap = new Map(masterData.idols.map((i) => [String(i.id), i]));
+
+        // 1. メンバー変換（お気に入り画像解決＆メンバーカラーは装飾表示用に保持）
+        const convertedIdols = rawMembers.map((m) => {
+          const userSetting = settingsMap.get(String(m.id));
+          let displayImage = null;
+          if (user && userSetting?.favorite_image_id) {
+            displayImage = m.member_images?.find((img) => String(img.id) === String(userSetting.favorite_image_id));
+          }
+          if (!displayImage) {
+            displayImage = m.member_images?.find((img) => img.is_default) || m.member_images?.[0] || null;
+          }
+
+          const prev = prevIdolMap.get(String(m.id));
+          const isHidden = user ? (userSetting?.is_hidden ?? false) : false;
+          const isGraduated = m.status === "graduated";
+          const effectiveCategory = m.category || m.groups?.category || "idol";
+
+          return {
+            id: String(m.id),
+            name: m.name,
+            ruby: m.ruby || "",
+            groupId: m.group_id ? String(m.group_id) : null,
+            colorCategory: m.color_category || "",
+            colorName: m.color_name || "",
+            favorite: Boolean(userSetting?.favorite_image_id),
+            category: effectiveCategory,
+            image_url: displayImage ? displayImage.image_url : "",
+            enabled: prev ? prev.enabled : (!isHidden && !isGraduated)
+          };
+        });
+
+        // 2. グループ変換（属性はメンバーカラーと切り離して設定・保持）
+        const convertedGroups = rawGroups.map((g) => {
+          const prev = prevGroupMap.get(String(g.id));
+          const membersInGrp = convertedIdols.filter((i) => i.groupId === String(g.id));
+          const defaultSize = prev?.size || (membersInGrp.length >= 7 ? "大" : membersInGrp.length >= 4 ? "中" : "小");
+          const defaultCost = prev?.cost || (defaultSize === "大" ? 4 : defaultSize === "中" ? 3 : 2);
+
+          return {
+            id: String(g.id),
+            name: g.name,
+            attr: prev?.attr || "Cute",
+            cost: defaultCost,
+            size: defaultSize,
+            oshiBonus: prev?.oshiBonus ?? 2,
+            category: g.category || "idol",
+            prefecture: g.prefecture || "",
+            image_url: g.image_url || membersInGrp[0]?.image_url || "",
+            enabled: prev ? prev.enabled : true
+          };
+        });
+
+        masterData.groups = convertedGroups;
+        masterData.idols = convertedIdols;
+        saveToStorage();
+
+        uiState.statusMessage = `✅ 本番DBからグループ ${convertedGroups.length}件・メンバー ${convertedIdols.length}件を取り込みました！`;
+        render();
+      } catch (err) {
+        console.error("Supabase取込エラー:", err);
+        uiState.statusMessage = `❌ 取込エラー: ${err.message || err}`;
+        render();
+      }
+    }
+
+    // =========================================================================
+    // JSON エクスポート / インポート
+    // =========================================================================
+    function buildGameReadyPayload() {
+      const enabledGroups = masterData.groups.filter((g) => g.enabled !== false);
+      const enabledGroupIds = new Set(enabledGroups.map((g) => String(g.id)));
+      const enabledIdols = masterData.idols.filter(
+        (i) => i.enabled !== false && (!i.groupId || enabledGroupIds.has(String(i.groupId)))
+      );
+
+      return {
+        exportedAt: new Date().toISOString(),
+        groups: enabledGroups,
+        idols: enabledIdols,
+        venues: masterData.venues.filter((v) => v.enabled !== false),
+        skills: masterData.skills.filter((s) => s.enabled !== false),
+        trends: masterData.trends.filter((t) => t.enabled !== false)
+      };
+    }
+
+    function exportMasterJson() {
+      const payload = buildGameReadyPayload();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `idol_fes_master_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      uiState.statusMessage = `📥 ゲーム用JSONを出力しました（有効グループ ${payload.groups.length}件 / 有効アイドル ${payload.idols.length}件）。`;
+      render();
+    }
+
+    async function copyMasterJson() {
+      const payload = buildGameReadyPayload();
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      uiState.statusMessage = `📋 ゲーム用JSONをクリップボードにコピーしました（有効グループ ${payload.groups.length}件 / 有効アイドル ${payload.idols.length}件）。`;
+      render();
+    }
+
+    function importFromJsonFile(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (parsed.groups) masterData.groups = parsed.groups;
+          if (parsed.idols) masterData.idols = parsed.idols;
+          if (parsed.venues) masterData.venues = parsed.venues;
+          if (parsed.skills) masterData.skills = parsed.skills;
+          if (parsed.trends) masterData.trends = parsed.trends;
+          saveToStorage();
+          uiState.statusMessage = `📂 JSONファイル「${file.name}」を読み込みました。`;
+          render();
+        } catch (err) {
+          uiState.statusMessage = `❌ JSON解析エラー: ${err.message}`;
+          render();
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // =========================================================================
+    // 編集アクション
+    // =========================================================================
+    function updateGroupField(groupId, key, value) {
+      const g = masterData.groups.find((x) => String(x.id) === String(groupId));
+      if (!g) return;
+      g[key] = (key === "cost" || key === "oshiBonus") ? Number(value) : value;
+      if (key === "size") {
+        g.cost = value === "大" ? 4 : value === "中" ? 3 : 2;
+      }
+      saveToStorage();
+      render();
+    }
+
+    function toggleGroupEnabled(groupId) {
+      const g = masterData.groups.find((x) => String(x.id) === String(groupId));
+      if (!g) return;
+      g.enabled = g.enabled === false;
+      saveToStorage();
+      render();
+    }
+
+    function toggleIdolEnabled(idolId) {
+      const idol = masterData.idols.find((x) => String(x.id) === String(idolId));
+      if (!idol) return;
+      idol.enabled = idol.enabled === false;
+      saveToStorage();
+      render();
+    }
+
+    function addVenue() {
+      const id = `v_custom_${Date.now()}`;
+      masterData.venues.push({
+        id,
+        name: "新規ライブハウス",
+        size: "中",
+        maxSlots: 4,
+        budget: 11,
+        cap: 32,
+        enabled: true
+      });
+      saveToStorage();
+      render();
+    }
+
+    function updateVenueField(venueId, key, value) {
+      const v = masterData.venues.find((x) => x.id === venueId);
+      if (!v) return;
+      v[key] = ["maxSlots", "budget", "cap"].includes(key) ? Number(value) : value;
+      saveToStorage();
+      render();
+    }
+
+    function removeVenue(venueId) {
+      masterData.venues = masterData.venues.filter((x) => x.id !== venueId);
+      saveToStorage();
+      render();
+    }
+
+    // =========================================================================
+    // フィルタリング＆描画
+    // =========================================================================
+    function isIdolCategory(cat) {
+      if (!cat) return true;
+      const c = String(cat).toLowerCase();
+      return c.includes("idol") || c.includes("アイドル");
+    }
+
+    function getUniqueCategories() {
+      const set = new Set();
+      masterData.groups.forEach((g) => g.category && set.add(g.category));
+      masterData.idols.forEach((i) => i.category && set.add(i.category));
+      return [...set];
+    }
+
+    function render() {
+      const app = document.getElementById("app");
+      const enabledGroupCount = masterData.groups.filter((g) => g.enabled !== false).length;
+      const enabledIdolCount = masterData.idols.filter((i) => i.enabled !== false).length;
+      const categories = getUniqueCategories();
+
+      let contentHtml = "";
+      if (uiState.tab === "groups") {
+        contentHtml = renderGroupsTab();
+      } else if (uiState.tab === "idols") {
+        contentHtml = renderIdolsTab();
+      } else {
+        contentHtml = renderVenuesTab();
+      }
+
+      app.innerHTML = `
+        <div class="status-msg">${uiState.statusMessage}</div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="tabs">
+              <button class="tab-btn ${uiState.tab === "groups" ? "active" : ""}" onclick="uiState.tab='groups'; render();">
+                🏢 グループ設定（有効 ${enabledGroupCount} / ${masterData.groups.length}）
+              </button>
+              <button class="tab-btn ${uiState.tab === "idols" ? "active" : ""}" onclick="uiState.tab='idols'; render();">
+                💖 アイドル設定（有効 ${enabledIdolCount} / ${masterData.idols.length}）
+              </button>
+              <button class="tab-btn ${uiState.tab === "venues" ? "active" : ""}" onclick="uiState.tab='venues'; render();">
+                🏟️ ライブハウス設定（${masterData.venues.length}件）
+              </button>
+            </div>
+          </div>
+
+          ${uiState.tab !== "venues" ? `
+            <div class="filter-bar">
+              <input
+                type="text"
+                placeholder="🔍 名前・グループ名で検索..."
+                value="${uiState.search}"
+                oninput="uiState.search=this.value; render();"
+              />
+              <label class="muted">
+                区分フィルタ:
+                <select onchange="uiState.categoryFilter=this.value; render();">
+                  <option value="idol_only" ${uiState.categoryFilter === "idol_only" ? "selected" : ""}>🎤 アイドル系のみ（初期推奨）</option>
+                  <option value="all" ${uiState.categoryFilter === "all" ? "selected" : ""}>🌐 すべての区分を表示</option>
+                  ${categories.map((c) => `
+                    <option value="${c}" ${uiState.categoryFilter === c ? "selected" : ""}>区分: ${c}</option>
+                  `).join("")}
+                </select>
+              </label>
+              <label class="muted" style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" ${uiState.onlyEnabled ? "checked" : ""} onchange="uiState.onlyEnabled=this.checked; render();" />
+                ゲームで使用ONのみ表示
+              </label>
+            </div>
+          ` : ""}
+
+          ${contentHtml}
+        </div>
+      `;
+    }
+
+    function matchFilter(item) {
+      if (uiState.onlyEnabled && item.enabled === false) return false;
+      if (uiState.categoryFilter === "idol_only" && !isIdolCategory(item.category)) return false;
+      if (uiState.categoryFilter !== "idol_only" && uiState.categoryFilter !== "all" && item.category !== uiState.categoryFilter) {
+        return false;
+      }
+      if (uiState.search.trim()) {
+        const q = uiState.search.toLowerCase().trim();
+        const nameMatch = (item.name || "").toLowerCase().includes(q);
+        const rubyMatch = (item.ruby || "").toLowerCase().includes(q);
+        return nameMatch || rubyMatch;
+      }
+      return true;
+    }
+
+    function renderGroupsTab() {
+      const filtered = masterData.groups.filter(matchFilter);
+      return `
+        <p class="muted" style="margin-top:0;">
+          画像を確認しながら、グループごとの「規模（小・中・大）」「属性」「コスト」「推しボーナス」「ゲーム使用ON/OFF」を設定できます。
+        </p>
+        <div class="grid-cards">
+          ${filtered.map((g) => {
+            const memberCount = masterData.idols.filter((i) => String(i.groupId) === String(g.id) && i.enabled !== false).length;
+            const imgSrc = g.image_url || "https://via.placeholder.com/400x160?text=No+Group+Image";
+            const isEnabled = g.enabled !== false;
+            return `
+              <div class="edit-card ${isEnabled ? "" : "disabled-card"}">
+                <div class="group-thumb">
+                  <img src="${imgSrc}" alt="${g.name}" />
+                  <span class="badge-overlay">${g.category || "idol"} / 有効メンバー ${memberCount}名</span>
+                  <button
+                    class="toggle-overlay ${isEnabled ? "ok-btn" : ""}"
+                    onclick="toggleGroupEnabled('${g.id}')"
+                  >
+                    ${isEnabled ? "✅ 使用ON" : "🙈 除外中"}
+                  </button>
+                </div>
+                <div class="card-body">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <strong>${g.name}</strong>
+                    <span class="tag attr-${g.attr}">${g.attr}</span>
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">規模</span>
+                    <select onchange="updateGroupField('${g.id}', 'size', this.value)">
+                      ${SIZE_OPTIONS.map((opt) => `<option value="${opt.value}" ${g.size === opt.value ? "selected" : ""}>${opt.label}</option>`).join("")}
+                    </select>
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">属性</span>
+                    <select onchange="updateGroupField('${g.id}', 'attr', this.value)">
+                      ${ATTR_OPTIONS.map((opt) => `<option value="${opt.value}" ${g.attr === opt.value ? "selected" : ""}>${opt.label}</option>`).join("")}
+                    </select>
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">コスト / 推し</span>
+                    <div style="display:flex; gap:6px;">
+                      <input type="number" min="1" max="8" value="${g.cost}" style="width:70px;" onchange="updateGroupField('${g.id}', 'cost', this.value)" title="召喚コスト" />
+                      <input type="number" min="0" max="6" value="${g.oshiBonus ?? 2}" style="width:70px;" onchange="updateGroupField('${g.id}', 'oshiBonus', this.value)" title="推しボーナス" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function renderIdolsTab() {
+      const groupMap = new Map(masterData.groups.map((g) => [String(g.id), g]));
+      const filtered = masterData.idols.filter(matchFilter);
+
+      return `
+        <p class="muted" style="margin-top:0;">
+          お気に入り画像を確認しながら、ゲームに登場させるアイドルのON/OFFを切り替えられます（担当カラーはゲーム中のカード装飾として表示され、スコア効果には影響しません）。
+        </p>
+        <div class="member-grid">
+          ${filtered.map((idol) => {
+            const grp = groupMap.get(String(idol.groupId));
+            const imgSrc = idol.image_url || "https://via.placeholder.com/240?text=No+Image";
+            const isEnabled = idol.enabled !== false;
+            const dotCss = MEMBER_COLOR_CSS[idol.colorCategory] || null;
+            return `
+              <div class="edit-card ${isEnabled ? "" : "disabled-card"}">
+                <div class="member-thumb">
+                  <img src="${imgSrc}" alt="${idol.name}" />
+                  <span class="badge-overlay">${grp ? grp.name : "未所属"}</span>
+                  <button
+                    class="toggle-overlay ${isEnabled ? "ok-btn" : ""}"
+                    onclick="toggleIdolEnabled('${idol.id}')"
+                  >
+                    ${isEnabled ? "✅ ON" : "🙈 OFF"}
+                  </button>
+                </div>
+                <div class="card-body">
+                  <strong>${idol.name}</strong>
+                  <div class="muted" style="font-size:0.78rem;">
+                    ${dotCss
+                      ? `<span class="color-dot" style="background:${dotCss};"></span>${idol.colorName || idol.colorCategory}`
+                      : "担当カラー未設定"}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
+    function renderVenuesTab() {
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <p class="muted" style="margin:0;">ライブハウス（共通ハコ）の追加や、枠数・総予算・キャパ上限を編集できます。</p>
+          <button class="primary" onclick="addVenue()">＋ ライブハウスを追加</button>
+        </div>
+        <div class="grid-cards">
+          ${masterData.venues.map((v) => `
+            <div class="edit-card">
+              <div class="card-body">
+                <div style="display:flex; justify-content:space-between; gap:6px;">
+                  <input type="text" value="${v.name}" onchange="updateVenueField('${v.id}', 'name', this.value)" style="flex:1; font-weight:700;" />
+                  <button class="danger" onclick="removeVenue('${v.id}')">削除</button>
+                </div>
+                <div class="field-row">
+                  <span class="muted">規模</span>
+                  <select onchange="updateVenueField('${v.id}', 'size', this.value)">
+                    ${SIZE_OPTIONS.map((opt) => `<option value="${opt.value}" ${v.size === opt.value ? "selected" : ""}>${opt.value}箱</option>`).join("")}
+                  </select>
+                </div>
+                <div class="field-row">
+                  <span class="muted">最大枠数</span>
+                  <input type="number" min="2" max="8" value="${v.maxSlots}" onchange="updateVenueField('${v.id}', 'maxSlots', this.value)" />
+                </div>
+                <div class="field-row">
+                  <span class="muted">総予算</span>
+                  <input type="number" min="3" max="30" value="${v.budget}" onchange="updateVenueField('${v.id}', 'budget', this.value)" />
+                </div>
+                <div class="field-row">
+                  <span class="muted">キャパ上限</span>
+                  <input type="number" min="10" max="100" value="${v.cap}" onchange="updateVenueField('${v.id}', 'cap', this.value)" />
+                </div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
