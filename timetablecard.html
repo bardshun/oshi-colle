@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.7 MASTER SYNC</span>
+      <span class="brand-badge">v4.8 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1269,9 +1269,7 @@
     // =========================================================================
     // フェーズ5：ライブ開演
     // =========================================================================
-        // [MODIFIED] キャパ上限を廃止し、満足度小計から予算ズレペナルティを引いて最終スコアを確定
-        // [NEW] サイコロ回転アニメーションの更新（停止中・自動送り中は停止）
-    // [MODIFIED] 全体再描画（render）によるボタン揺れを防ぐため、サイコロ出目テキストのみをピンポイント更新
+        // [MODIFIED] 各ダイスがそれぞれ独立した乱数で回転表示されるよう更新
     function startDiceSpinTicker() {
       stopDiceSpinTicker();
       state.diceSpinTimer = setInterval(() => {
@@ -1279,18 +1277,61 @@
           stopDiceSpinTicker();
           return;
         }
-        if (state.liveReveal.isSpinning) {
-          const currentP = state.players[state.liveReveal.playerIdx];
-          const currentSlot = currentP?.result?.slotDetails?.[state.liveReveal.slotIdx];
-          const diceCount = currentSlot?.diceCount || 1;
-          state.liveReveal.spinFaces = Array.from({ length: diceCount }, () => rollDie());
+        const rev = state.liveReveal;
 
-          const faceEl = document.getElementById("live-dice-faces");
-          if (faceEl) {
-            faceEl.textContent = `🎲 回転中... [${state.liveReveal.spinFaces.join(" / ")}]`;
+        if (rev.penaltyStage === "spinning") {
+          rev.penaltySpinFace = rollDie();
+          const penEl = document.getElementById("penalty-dice-face");
+          if (penEl) {
+            penEl.textContent = `🎲 ペナルティダイス回転中... [${rev.penaltySpinFace}]`;
+          }
+          return;
+        }
+
+        if (rev.isSpinning) {
+          const currentP = state.players[rev.playerIdx];
+          const currentSlot = currentP?.result?.slotDetails?.[rev.slotRound];
+          const diceCount = currentSlot?.diceCount || 1;
+          rev.spinFaces = Array.from({ length: diceCount }, () => rollDie());
+
+          const containerEl = document.getElementById("live-dice-faces");
+          if (containerEl) {
+            containerEl.innerHTML = rev.spinFaces
+              .map((val, i) => `<span class="tag" style="font-size:0.95rem; padding:4px 8px;">🎲${i + 1}: <strong>${val}</strong></span>`)
+              .join(" ");
           }
         }
       }, 90);
+    }
+
+    // [NEW] ペナルティダイスを停止して最終スコアを確定する
+    function stopPenaltyDice() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.penaltyStage !== "spinning") return;
+
+      rev.penaltyStage = "stopped";
+      console.log("[stopPenaltyDice] ペナルティダイス確定:", {
+        penalties: state.players.map((pl) => ({
+          player: pl.name,
+          penaltyDie: pl.result.penaltyDie,
+          penalty: pl.result.penalty,
+          finalScore: pl.result.finalScore
+        }))
+      });
+      render();
+    }
+
+    // [NEW] ペナルティダイス確定後、最終結果画面へ遷移する
+    function finishPenaltyReveal() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.penaltyStage !== "stopped") return;
+
+      rev.penaltyStage = "done";
+      rev.finishedAll = true;
+      rev.isSpinning = false;
+      stopDiceSpinTicker();
+      addLog("ペナルティダイス確定！最終スコア＆手札公開を表示しました。");
+      render();
     }
 
     // [NEW] サイコロ回転タイマーおよび自動送りタイマーを解除
@@ -1333,7 +1374,7 @@
       render();
     }
 
-    // [MODIFIED] 各プレイヤーの同枠（1枠目→2枠目…）を順に確定し、全員終わったら次の枠へ進める
+    // [MODIFIED] 全枠確定後はペナルティダイス停止ステップ（penaltyStage = "spinning"）へ移行
     function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll) return;
@@ -1345,7 +1386,6 @@
 
       const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
 
-      // 同じ枠ラウンド内で次のプレイヤーへ
       if (rev.playerIdx + 1 < state.players.length) {
         rev.playerIdx += 1;
         const nextP = state.players[rev.playerIdx];
@@ -1362,7 +1402,6 @@
         return;
       }
 
-      // 全プレイヤーの現枠が完了したら次の枠へ
       if (rev.slotRound + 1 < maxSlots) {
         rev.slotRound += 1;
         rev.playerIdx = 0;
@@ -1377,10 +1416,15 @@
         return;
       }
 
-      rev.finishedAll = true;
-      rev.isSpinning = false;
-      stopDiceSpinTicker();
-      addLog("全枠のサイコロ確定が完了し、最終結果を表示しました！");
+      // 全枠完了：ペナルティダイスをプレイヤーが止めるステップへ
+      rev.penaltyStage = "spinning";
+      rev.penaltySpinFace = rollDie();
+      if (state.autoPlayTimer) {
+        clearTimeout(state.autoPlayTimer);
+        state.autoPlayTimer = null;
+      }
+      addLog("全枠の公開完了！最後に予算ズレのペナルティダイスを止めて確定してください。");
+      console.log("[advanceLiveRevealStep] ペナルティダイス回転開始");
       render();
     }
 
@@ -1418,7 +1462,7 @@
     }
 
     
-    // [MODIFIED] 1枠目から各プレイヤー順に回す liveReveal 状態に初期化
+    // [MODIFIED] liveReveal に penaltyStage / penaltySpinFace を追加して初期化
     function runLivePerformance() {
       stopDiceSpinTicker();
 
@@ -1535,6 +1579,8 @@
         revealedByPlayer,
         isSpinning: Boolean(firstSlot),
         spinFaces: Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie()),
+        penaltyStage: "none",
+        penaltySpinFace: rollDie(),
         autoMode: false,
         finishedAll: false
       };
@@ -1876,7 +1922,7 @@
       `;
     }
 
-        // [MODIFIED] 競り画面ヘッダーに現在の所持グループ数を表示
+        // [MODIFIED] 競り画面（フェーズ3）に現在プレイヤーの手持ちグループカード一覧を追加
     function renderPhase3() {
       const p = state.players[state.activePlayer];
       const usedCost = getUsedCost(p);
@@ -1916,6 +1962,27 @@
             }).join("")}
           </div>
 
+          <h3 class="card-title" style="margin-bottom:8px;">💼 ${p.name} の手持ちグループカード（${p.ownedGroups.length}枚）</h3>
+          <div class="grid-cards" style="margin-bottom:16px;">
+            ${p.ownedGroups.length === 0
+              ? `<div class="muted" style="font-size:0.85rem;">（現在手持ちグループはありません）</div>`
+              : p.ownedGroups.map((grp) => {
+                  const isOshi = oshiGroupIds.has(String(grp.id));
+                  const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
+                  const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
+                  return `
+                    <div class="item-card" style="background:rgba(255,255,255,0.02);">
+                      <div style="display:flex; justify-content:space-between; gap:6px;">
+                        <strong>${grp.name}</strong>
+                        <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                      </div>
+                      <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
+                      ${isOshi ? `<div style="font-size:0.78rem; color:var(--accent-2);">💖 推しグループ (+${grp.oshiBonus})</div>` : ""}
+                    </div>
+                  `;
+                }).join("")}
+          </div>
+
           <h3 class="card-title" style="margin-bottom:8px;">即時スキル（競りダイス補正）</h3>
           <div style="display:flex; flex-wrap:wrap; gap:8px;">
             ${p.skills.map((sk) => `
@@ -1927,6 +1994,7 @@
         </div>
       `;
     }
+
 
 
     function renderAuctionLoserPick() {
@@ -2149,10 +2217,54 @@
     }
 
 
-        // [MODIFIED] 1枠目→2枠目と枠ごとに各プレイヤー順で確定し、横プレイヤー×縦確定カードのグリッドを表示
+    // [MODIFIED] ペナルティダイス停止ステップと最終結果・手札公開を追加した renderPhase5
     function renderPhase5() {
       const rev = state.liveReveal;
       const headingText = state.isSoloMode ? "📊 1人用スコア試算・ダイス公開" : "🎤 ライブ開演・枠ごとサイコロ公開";
+
+      if (rev && rev.penaltyStage === "spinning") {
+        return `
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">🎲 予算ズレ・ペナルティダイス確定</h2>
+              <button class="primary" onclick="stopPenaltyDice()">🛑 ペナルティダイスを止める！</button>
+            </div>
+            <p class="muted">全枠のスコアが出揃いました。最後に予算ズレ（|予算 − 使用コスト|）に掛けるペナルティダイスを止めてください。</p>
+            <div class="item-card" style="padding:16px; border-color:var(--accent-2);">
+              <div id="penalty-dice-face" style="font-size:1.15rem; font-weight:700;">
+                🎲 ペナルティダイス回転中... [${rev.penaltySpinFace}]
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (rev && rev.penaltyStage === "stopped") {
+        return `
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">🎲 ペナルティダイス確定！</h2>
+              <button class="primary" onclick="finishPenaltyReveal()">最終結果＆手札公開を見る →</button>
+            </div>
+            <div style="display:grid; gap:10px;">
+              ${state.players.map((pl) => {
+                const r = pl.result;
+                return `
+                  <div class="item-card" style="padding:14px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                      <strong>${pl.name}</strong>
+                      <span class="tag">ペナルティダイス：<strong>${r.penaltyDie}</strong> → <span class="bad">-${r.penalty}pt</span></span>
+                    </div>
+                    <div class="muted" style="font-size:0.85rem; margin-top:4px;">
+                      満足度小計 <strong>${r.grossScore}pt</strong> ／ 予算ズレ <strong>${r.diffCost}pt</strong> × ダイス <strong>${r.penaltyDie}</strong> ＝ <strong>-${r.penalty}pt</strong>
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `;
+      }
 
       if (rev && !rev.finishedAll) {
         const currentP = state.players[rev.playerIdx];
@@ -2182,16 +2294,28 @@
 
             ${currentSlot ? `
               <div class="item-card" style="padding:16px; margin-bottom:16px; border-color:var(--accent);">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                   <div>
-                    <span class="tag">第${rev.slotRound + 1}枠 / ${currentP.name}</span>
+                    <span class="tag">第${rev.slotRound + 1}枠 / ${currentSlot.diceCount}個ダイス</span>
                     <strong style="font-size:1.1rem; margin-left:6px;">${currentSlot.label}</strong>
                     <span class="tag attr-${currentSlot.attr}">${ATTR_LABEL[currentSlot.attr]}</span>
                   </div>
-                  <div style="font-size:1.05rem; font-weight:700;">
-                    ${rev.isSpinning
-                      ? `<span id="live-dice-faces">🎲 回転中... [${spinningDice.join(" / ")}]</span>`
-                      : `確定：出目 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong> ＝ <span class="ok">${currentSlot.slotScore}pt</span>`}
+                  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:700;">
+                    ${rev.isSpinning ? `
+                      <span id="live-dice-faces" style="display:flex; gap:6px; flex-wrap:wrap;">
+                        ${spinningDice.map((val, i) => `<span class="tag" style="font-size:0.95rem; padding:4px 8px;">🎲${i + 1}: <strong>${val}</strong></span>`).join("")}
+                      </span>
+                    ` : `
+                      <span style="display:flex; gap:6px; flex-wrap:wrap;">
+                        ${currentSlot.rolls.map((val, i) => {
+                          const isBest = val === currentSlot.bestDie;
+                          return `<span class="tag" style="font-size:0.95rem; padding:4px 8px; ${isBest ? "border:1px solid var(--ok); color:var(--ok);" : "opacity:0.75;"}">🎲${i + 1}: <strong>${val}</strong>${isBest ? " ★" : ""}</span>`;
+                        }).join("")}
+                      </span>
+                      <span>
+                        確定：採用 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong> ＝ <span class="ok">${currentSlot.slotScore}pt</span>
+                      </span>
+                    `}
                   </div>
                 </div>
               </div>
@@ -2224,7 +2348,7 @@
                               <div style="font-weight:700;">${c.label}</div>
                               <span class="tag attr-${c.attr}" style="width:fit-content;">${ATTR_LABEL[c.attr]}</span>
                               <div class="muted" style="font-size:0.78rem;">
-                                出目${c.bestDie}（[${c.rolls.join(",")}]）＋固定+${c.addBonus}
+                                ダイス[${c.rolls.join(", ")}] 採用${c.bestDie} ＋固定+${c.addBonus}
                               </div>
                             </div>
                           `).join("")}
