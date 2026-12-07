@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.8 MASTER SYNC</span>
+      <span class="brand-badge">v4.9 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1269,7 +1269,6 @@
     // =========================================================================
     // フェーズ5：ライブ開演
     // =========================================================================
-        // [MODIFIED] 各ダイスがそれぞれ独立した乱数で回転表示されるよう更新
     function startDiceSpinTicker() {
       stopDiceSpinTicker();
       state.diceSpinTimer = setInterval(() => {
@@ -1283,7 +1282,8 @@
           rev.penaltySpinFace = rollDie();
           const penEl = document.getElementById("penalty-dice-face");
           if (penEl) {
-            penEl.textContent = `🎲 ペナルティダイス回転中... [${rev.penaltySpinFace}]`;
+            const targetP = state.players[rev.penaltyPlayerIdx];
+            penEl.textContent = `🎲 ${targetP ? targetP.name : ""} のペナルティダイス回転中... [${rev.penaltySpinFace}]`;
           }
           return;
         }
@@ -1304,33 +1304,52 @@
       }, 90);
     }
 
-    // [NEW] ペナルティダイスを停止して最終スコアを確定する
+    // [MODIFIED] 現在のプレイヤーのペナルティダイスを停止・確定する
     function stopPenaltyDice() {
       const rev = state?.liveReveal;
       if (!rev || rev.penaltyStage !== "spinning") return;
 
+      const targetP = state.players[rev.penaltyPlayerIdx];
+      if (!targetP) return;
+
+      const r = targetP.result;
+      rev.confirmedPenalties[targetP.id] = {
+        penaltyDie: r.penaltyDie,
+        penalty: r.penalty,
+        finalScore: r.finalScore
+      };
       rev.penaltyStage = "stopped";
-      console.log("[stopPenaltyDice] ペナルティダイス確定:", {
-        penalties: state.players.map((pl) => ({
-          player: pl.name,
-          penaltyDie: pl.result.penaltyDie,
-          penalty: pl.result.penalty,
-          finalScore: pl.result.finalScore
-        }))
+      addLog(`${targetP.name} のペナルティダイス確定：出目 ${r.penaltyDie}（-${r.penalty}pt）`);
+      console.log("[stopPenaltyDice] 一人確定:", {
+        player: targetP.name,
+        penaltyDie: r.penaltyDie,
+        penalty: r.penalty,
+        finalScore: r.finalScore
       });
       render();
     }
 
-    // [NEW] ペナルティダイス確定後、最終結果画面へ遷移する
+    // [MODIFIED] 次のプレイヤーのペナルティダイスへ進むか、全員確定後に最終結果へ進む
     function finishPenaltyReveal() {
       const rev = state?.liveReveal;
       if (!rev || rev.penaltyStage !== "stopped") return;
+
+      if (rev.penaltyPlayerIdx + 1 < state.players.length) {
+        rev.penaltyPlayerIdx += 1;
+        rev.penaltyStage = "spinning";
+        rev.penaltySpinFace = rollDie();
+        console.log("[finishPenaltyReveal] 次プレイヤーのペナルティダイスへ:", {
+          nextPlayer: state.players[rev.penaltyPlayerIdx].name
+        });
+        render();
+        return;
+      }
 
       rev.penaltyStage = "done";
       rev.finishedAll = true;
       rev.isSpinning = false;
       stopDiceSpinTicker();
-      addLog("ペナルティダイス確定！最終スコア＆手札公開を表示しました。");
+      addLog("全員のペナルティダイス確定完了！最終スコア＆手札公開を表示しました。");
       render();
     }
 
@@ -1374,7 +1393,7 @@
       render();
     }
 
-    // [MODIFIED] 全枠確定後はペナルティダイス停止ステップ（penaltyStage = "spinning"）へ移行
+    // [MODIFIED] 全枠確定後、先頭プレイヤー（index 0）から一人ずつペナルティダイスを回す
     function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll) return;
@@ -1416,15 +1435,16 @@
         return;
       }
 
-      // 全枠完了：ペナルティダイスをプレイヤーが止めるステップへ
       rev.penaltyStage = "spinning";
+      rev.penaltyPlayerIdx = 0;
+      rev.confirmedPenalties = {};
       rev.penaltySpinFace = rollDie();
       if (state.autoPlayTimer) {
         clearTimeout(state.autoPlayTimer);
         state.autoPlayTimer = null;
       }
-      addLog("全枠の公開完了！最後に予算ズレのペナルティダイスを止めて確定してください。");
-      console.log("[advanceLiveRevealStep] ペナルティダイス回転開始");
+      addLog(`全枠の公開完了！まずは ${state.players[0].name} のペナルティダイスを止めて確定してください。`);
+      console.log("[advanceLiveRevealStep] ペナルティダイス回転開始（一人ずつ）");
       render();
     }
 
@@ -1462,7 +1482,7 @@
     }
 
     
-    // [MODIFIED] liveReveal に penaltyStage / penaltySpinFace を追加して初期化
+    // [MODIFIED] liveReveal に penaltyPlayerIdx / confirmedPenalties を追加して初期化
     function runLivePerformance() {
       stopDiceSpinTicker();
 
@@ -1580,6 +1600,8 @@
         isSpinning: Boolean(firstSlot),
         spinFaces: Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie()),
         penaltyStage: "none",
+        penaltyPlayerIdx: 0,
+        confirmedPenalties: {},
         penaltySpinFace: rollDie(),
         autoMode: false,
         finishedAll: false
@@ -2217,51 +2239,53 @@
     }
 
 
-    // [MODIFIED] ペナルティダイス停止ステップと最終結果・手札公開を追加した renderPhase5
+    // [MODIFIED] ペナルティダイスを一人ずつ停止・確定する画面と、確定済み一覧の表示に対応
     function renderPhase5() {
       const rev = state.liveReveal;
       const headingText = state.isSoloMode ? "📊 1人用スコア試算・ダイス公開" : "🎤 ライブ開演・枠ごとサイコロ公開";
 
       if (rev && rev.penaltyStage === "spinning") {
+        const targetP = state.players[rev.penaltyPlayerIdx];
+        const r = targetP.result;
         return `
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">🎲 予算ズレ・ペナルティダイス確定</h2>
-              <button class="primary" onclick="stopPenaltyDice()">🛑 ペナルティダイスを止める！</button>
+              <h2 class="card-title">🎲 ${targetP.name} のペナルティダイス（${rev.penaltyPlayerIdx + 1}/${state.players.length}人目）</h2>
+              <button class="primary" onclick="stopPenaltyDice()">🛑 ${targetP.name} のダイスを止める！</button>
             </div>
-            <p class="muted">全枠のスコアが出揃いました。最後に予算ズレ（|予算 − 使用コスト|）に掛けるペナルティダイスを止めてください。</p>
-            <div class="item-card" style="padding:16px; border-color:var(--accent-2);">
+            <p class="muted">予算ズレ（|予算 − 使用コスト| = <strong>${r.diffCost}pt</strong>）に掛けるダイスを止めてください。</p>
+            <div class="item-card" style="padding:16px; border-color:var(--accent-2); margin-bottom:14px;">
               <div id="penalty-dice-face" style="font-size:1.15rem; font-weight:700;">
-                🎲 ペナルティダイス回転中... [${rev.penaltySpinFace}]
+                🎲 ${targetP.name} のペナルティダイス回転中... [${rev.penaltySpinFace}]
               </div>
             </div>
+            ${renderConfirmedPenaltiesList(state.players, rev.confirmedPenalties)}
           </div>
         `;
       }
 
       if (rev && rev.penaltyStage === "stopped") {
+        const targetP = state.players[rev.penaltyPlayerIdx];
+        const r = targetP.result;
+        const hasNextPlayer = rev.penaltyPlayerIdx + 1 < state.players.length;
         return `
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">🎲 ペナルティダイス確定！</h2>
-              <button class="primary" onclick="finishPenaltyReveal()">最終結果＆手札公開を見る →</button>
+              <h2 class="card-title">🎲 ${targetP.name} のペナルティダイス確定！</h2>
+              <button class="primary" onclick="finishPenaltyReveal()">
+                ${hasNextPlayer ? `${state.players[rev.penaltyPlayerIdx + 1].name} のペナルティダイスへ →` : "最終結果＆手札公開を見る →"}
+              </button>
             </div>
-            <div style="display:grid; gap:10px;">
-              ${state.players.map((pl) => {
-                const r = pl.result;
-                return `
-                  <div class="item-card" style="padding:14px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                      <strong>${pl.name}</strong>
-                      <span class="tag">ペナルティダイス：<strong>${r.penaltyDie}</strong> → <span class="bad">-${r.penalty}pt</span></span>
-                    </div>
-                    <div class="muted" style="font-size:0.85rem; margin-top:4px;">
-                      満足度小計 <strong>${r.grossScore}pt</strong> ／ 予算ズレ <strong>${r.diffCost}pt</strong> × ダイス <strong>${r.penaltyDie}</strong> ＝ <strong>-${r.penalty}pt</strong>
-                    </div>
-                  </div>
-                `;
-              }).join("")}
+            <div class="item-card" style="padding:14px; margin-bottom:14px; border-color:var(--ok);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <strong>${targetP.name}</strong>
+                <span class="tag">ペナルティダイス：<strong>${r.penaltyDie}</strong> → <span class="bad">-${r.penalty}pt</span></span>
+              </div>
+              <div class="muted" style="font-size:0.85rem; margin-top:4px;">
+                満足度小計 <strong>${r.grossScore}pt</strong> ／ 予算ズレ <strong>${r.diffCost}pt</strong> × ダイス <strong>${r.penaltyDie}</strong> ＝ <strong>-${r.penalty}pt</strong>（暫定最終 <strong>${r.finalScore}pt</strong>）
+              </div>
             </div>
+            ${renderConfirmedPenaltiesList(state.players, rev.confirmedPenalties)}
           </div>
         `;
       }
@@ -2432,7 +2456,24 @@
       `;
     }
 
-
+    // [NEW] 確定済みのペナルティダイス結果一覧を表示する補助関数
+    function renderConfirmedPenaltiesList(players, confirmedMap) {
+      const entries = players.filter((pl) => Boolean(confirmedMap && confirmedMap[pl.id]));
+      if (entries.length === 0) return "";
+      return `
+        <div style="display:grid; gap:6px;">
+          <div class="muted" style="font-size:0.82rem; font-weight:700;">確定済みのペナルティダイス</div>
+          ${entries.map((pl) => {
+            const c = confirmedMap[pl.id];
+            return `
+              <div style="background:rgba(255,255,255,0.03); padding:6px 10px; border-radius:8px; font-size:0.85rem;">
+                <strong>${pl.name}</strong>：ダイス <strong>${c.penaltyDie}</strong> → <span class="bad">-${c.penalty}pt</span>（最終 <strong>${c.finalScore}pt</strong>）
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
     render();
   </script>
 </body>
