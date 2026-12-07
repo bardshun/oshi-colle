@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.6 MASTER SYNC</span>
+      <span class="brand-badge">v4.7 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -745,25 +745,50 @@
       render();
     }
 
+        // [MODIFIED] 推し厳選完了後、スキル確認画面を省いて初期カード配布ステップへ直行（P1＝index 0から開始）
     function submitOshis() {
       const p = state.players[state.activePlayer];
       if (p.selectedDraftIds.length !== 3) return;
 
-      const chosen = p.draftIdols.filter((i) => p.selectedDraftIds.includes(i.id));
-      const unchosen = p.draftIdols.filter((i) => !p.selectedDraftIds.includes(i.id));
-      state.idolDeck.push(...unchosen);
+      p.oshis = p.selectedDraftIds.map((id) => {
+        const idol = p.draftIdols.find((d) => String(d.id) === String(id));
+        return {
+          idol,
+          onStage: false,
+          attachedSkill: null
+        };
+      });
 
-      p.oshis = chosen.map((idol) => ({ idol, attachedSkill: null, onStage: false }));
-      p.draftIdols = [];
-      addLog(`${p.name} が推しメン3名（${chosen.map((c) => c.name).join(" / ")}）を確定。`);
+      addLog(`${p.name} が推しメン3名を選出しました。`);
+      console.log("[submitOshis] 推し確定:", {
+        player: p.name,
+        oshis: p.oshis.map((o) => o.idol.name)
+      });
 
       if (state.activePlayer + 1 < state.players.length) {
         nextPass(state.activePlayer + 1, 1);
-      } else {
-        addLog("推しメン確定！スキル手札確認（フェーズ2）へ進みます。");
-        nextPass(0, 2);
+        return;
       }
+
+      if (state.isSoloMode || state.totalAuctionRounds === 0) {
+        addLog("1人用試算モード：公開競りをスキップし、タイムテーブル構築（フェーズ4）へ進みます。");
+        nextPass(0, 4);
+        return;
+      }
+
+      state.phase = 2;
+      state.activePlayer = 0;
+      state.introHandConfirm = {
+        active: true,
+        playerIndex: 0,
+        skillsDealt: false,
+        groupsDealt: false
+      };
+      state.passScreen = true;
+      addLog("推し厳選完了！スキル確認を省き、P1から初期スキル・初期グループを配ります。");
+      render();
     }
+
 
     // =========================================================================
     // フェーズ2：スキルカード確認
@@ -861,11 +886,17 @@
     }
 
     // [MODIFIED] 現在のプレイヤーの配布＆確認を完了し、次プレイヤーまたは第1回公開競りへ進む
+        // [MODIFIED] 初期カード配布の完了時、次プレイヤーまたは第1回公開競りへ進める（P1表示の同期維持）
     function finishIntroHandCheck() {
       const info = state.introHandConfirm;
       if (!info || !info.active) return;
+
       const currentPlayer = state.players[info.playerIndex];
       addLog(`${currentPlayer.name} が初期スキル・初期グループ（${currentPlayer.ownedGroups.length}枚）を受け取り確認しました。`);
+      console.log("[finishIntroHandCheck] 完了:", {
+        playerIndex: info.playerIndex,
+        playerName: currentPlayer.name
+      });
 
       if (info.playerIndex + 1 < state.players.length) {
         info.playerIndex += 1;
@@ -878,9 +909,11 @@
       }
 
       state.introHandConfirm = null;
+      state.activePlayer = 0;
       addLog("全員の初期カード配布が完了！第1回 公開競り（フェーズ3）を開始します。");
       nextPass(0, 3);
     }
+
 
     // =========================================================================
     // フェーズ3：公開競り ＆ 競り負け救済ピック
@@ -1581,6 +1614,7 @@
 
 
     // [MODIFIED] 初期手札確認ステップ（introHandConfirm）および1枠ずつのライブ公開分岐に対応
+        // [MODIFIED] 初期カード配布ステップ中は introHandConfirm.playerIndex を基準にパス＆スルーと画面を描画
     function render() {
       const app = document.getElementById("app");
 
@@ -1595,8 +1629,8 @@
       }
 
       const phaseNames = state.isSoloMode
-        ? ["1. 推し厳選", "2. スキル確認", "3. (スキップ)", "4. タイテ試算", "5. スコア結果"]
-        : ["1. 推し厳選", "2. スキル確認", "3. 公開競り", "4. タイテ＆アタッチ", "5. ライブ開演・結果"];
+        ? ["1. 推し厳選", "2. (スキップ)", "3. (スキップ)", "4. タイテ試算", "5. スコア結果"]
+        : ["1. 推し厳選", "2. 初期カード配布", "3. 公開競り", "4. タイテ＆アタッチ", "5. ライブ開演・結果"];
 
       const phaseBarHtml = `
         <div class="phase-bar">
@@ -1636,12 +1670,14 @@
 
       let bodyHtml = "";
       if (state.passScreen && state.phase < 5) {
-        const nextP = state.players[state.activePlayer];
-        const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
         const isIntroHandTurn = Boolean(state.introHandConfirm && state.introHandConfirm.active);
+        const targetPlayerIdx = isIntroHandTurn ? state.introHandConfirm.playerIndex : state.activePlayer;
+        state.activePlayer = targetPlayerIdx;
+        const nextP = state.players[targetPlayerIdx];
+        const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
         bodyHtml = `
           <div class="pass-screen">
-            <p class="muted">${isIntroHandTurn ? "競り前・初期手札確認パス＆スルー画面" : isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
+            <p class="muted">${isIntroHandTurn ? "初期カード配布・パス＆スルー画面" : isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
             <h2>次は <strong>${nextP.name}</strong> の番です</h2>
             <p class="muted">他のプレイヤーは画面を見ないようご注意ください。</p>
             <button class="primary" onclick="confirmPass()">${nextP.name} の手番を開始する</button>
@@ -1652,7 +1688,7 @@
       } else if (state.phase === 1) {
         bodyHtml = renderPhase1();
       } else if (state.phase === 2) {
-        bodyHtml = renderPhase2();
+        bodyHtml = renderIntroHandScreen();
       } else if (state.phase === 3) {
         bodyHtml = state.loserPickQueue.length > 0 ? renderAuctionLoserPick() : renderPhase3();
       } else if (state.phase === 4) {
@@ -1672,6 +1708,7 @@
 
       app.innerHTML = phaseBarHtml + commonStageHtml + bodyHtml + logHtml;
     }
+
 
     function renderTitleScreen() {
       return `
