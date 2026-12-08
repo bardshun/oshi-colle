@@ -278,7 +278,7 @@
   <header>
     <div class="brand">
       <span>🛠️ アイドルフェス・データ管理ツール</span>
-      <span class="brand-badge">ADMIN / MASTER BUILDER V1.1</span>
+      <span class="brand-badge">ADMIN / MASTER BUILDER V1.2</span>
     </div>
     <div class="toolbar">
       <button class="primary" onclick="importFromSupabase()">☁️ 本番DB（Supabase）から取込</button>
@@ -615,10 +615,17 @@
       return [...set];
     }
 
+    // [MODIFIED] スキルタブ（"skills"）を追加した render()
     function render() {
       const app = document.getElementById("app");
-      const enabledGroupCount = masterData.groups.filter((g) => g.enabled !== false).length;
-      const enabledIdolCount = masterData.idols.filter((i) => i.enabled !== false).length;
+      const groupList = masterData.groups || [];
+      const idolList = masterData.idols || [];
+      const venueList = masterData.venues || [];
+      const skillList = masterData.skills || [];
+
+      const enabledGroupCount = groupList.filter((g) => g.enabled !== false).length;
+      const enabledIdolCount = idolList.filter((i) => i.enabled !== false).length;
+      const enabledSkillCount = skillList.filter((s) => s.enabled !== false).length;
       const categories = getUniqueCategories();
 
       let contentHtml = "";
@@ -626,9 +633,13 @@
         contentHtml = renderGroupsTab();
       } else if (uiState.tab === "idols") {
         contentHtml = renderIdolsTab();
+      } else if (uiState.tab === "skills") {
+        contentHtml = renderSkillsTab();
       } else {
         contentHtml = renderVenuesTab();
       }
+
+      const showEntityFilterBar = uiState.tab === "groups" || uiState.tab === "idols";
 
       app.innerHTML = `
         <div class="status-msg">${uiState.statusMessage}</div>
@@ -637,18 +648,21 @@
           <div class="card-header">
             <div class="tabs">
               <button class="tab-btn ${uiState.tab === "groups" ? "active" : ""}" onclick="uiState.tab='groups'; render();">
-                🏢 グループ設定（有効 ${enabledGroupCount} / ${masterData.groups.length}）
+                🏢 グループ設定（有効 ${enabledGroupCount} / ${groupList.length}）
               </button>
               <button class="tab-btn ${uiState.tab === "idols" ? "active" : ""}" onclick="uiState.tab='idols'; render();">
-                💖 アイドル設定（有効 ${enabledIdolCount} / ${masterData.idols.length}）
+                💖 アイドル設定（有効 ${enabledIdolCount} / ${idolList.length}）
+              </button>
+              <button class="tab-btn ${uiState.tab === "skills" ? "active" : ""}" onclick="uiState.tab='skills'; render();">
+                ⚡ スキル設定（有効 ${enabledSkillCount} / ${skillList.length}）
               </button>
               <button class="tab-btn ${uiState.tab === "venues" ? "active" : ""}" onclick="uiState.tab='venues'; render();">
-                🏟️ ライブハウス設定（${masterData.venues.length}件）
+                🏟️ ライブハウス設定（${venueList.length}件）
               </button>
             </div>
           </div>
 
-          ${uiState.tab !== "venues" ? `
+          ${showEntityFilterBar ? `
             <div class="filter-bar">
               <input
                 type="text"
@@ -677,6 +691,7 @@
         </div>
       `;
     }
+
 
     function matchFilter(item) {
       if (uiState.onlyEnabled && item.enabled === false) return false;
@@ -842,6 +857,226 @@
         </div>
       `;
     }
+
+    // [NEW] スキルデータに deckCount と effects の既定値を補完するヘルパー
+    function ensureSkillEditableShape(skill) {
+      if (!skill) return null;
+      if (!Number.isFinite(Number(skill.deckCount)) || Number(skill.deckCount) < 1) {
+        skill.deckCount = 2;
+      }
+      if (!skill.effects || typeof skill.effects !== "object") {
+        skill.effects = {};
+      }
+      return skill;
+    }
+
+    // [NEW] スキルの基本項目（名前・山札枚数・説明文）を更新する
+    function updateSkillMetaField(skillId, key, value) {
+      const sk = ensureSkillEditableShape(
+        (masterData.skills || []).find((x) => String(x.id) === String(skillId))
+      );
+      if (!sk) return;
+
+      if (key === "deckCount") {
+        sk.deckCount = Math.max(1, Math.min(10, Number(value) || 1));
+      } else {
+        sk[key] = value;
+      }
+
+      saveToStorage();
+      render();
+    }
+
+    // [NEW] スキルの効果パラメータ（effects）を更新する
+    // number型で扱うキーは数値変換し、空文字や "none" なら undefined/空文字にして整理する
+    function updateSkillEffectParam(skillId, paramKey, rawValue) {
+      const sk = ensureSkillEditableShape(
+        (masterData.skills || []).find((x) => String(x.id) === String(skillId))
+      );
+      if (!sk) return;
+
+      const numericKeys = [
+        "instantDiceBonus",
+        "slotCostDelta",
+        "idolSoloCostDelta",
+        "idolGroupCostDelta",
+        "slotZeroCostMax",
+        "idolGroupZeroCostMax",
+        "slotFixedBonus",
+        "idolSoloFixedBonus",
+        "idolSoloOverrideFixed",
+        "slotMinDie",
+        "idolSoloMinDie",
+        "slotForceDice",
+        "idolSoloForceDice",
+        "idolGroupMinDice",
+        "slotMultBonus",
+        "slotLateExtraMult",
+        "idolSoloMultBonus",
+        "idolGroupLastSlotMult"
+      ];
+
+      if (numericKeys.includes(paramKey)) {
+        if (rawValue === "" || rawValue === null || rawValue === undefined) {
+          delete sk.effects[paramKey];
+        } else {
+          const num = Number(rawValue);
+          sk.effects[paramKey] = Number.isFinite(num) ? num : 0;
+        }
+      } else {
+        if (!rawValue || rawValue === "none") {
+          delete sk.effects[paramKey];
+        } else {
+          sk.effects[paramKey] = rawValue;
+        }
+      }
+
+      saveToStorage();
+      render();
+    }
+
+    // [NEW] 新規スキルを追加する（必要に応じて管理画面から追加可能）
+    function addSkillCard() {
+      const id = `sk_custom_${Date.now()}`;
+      masterData.skills.push({
+        id,
+        name: "新規スキル",
+        deckCount: 2,
+        instantDesc: "競りダイス +1",
+        idolAttachDesc: "推し配置時ボーナス",
+        slotAttachDesc: "枠配置時ボーナス",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 1,
+          slotFixedBonus: 1
+        }
+      });
+      saveToStorage();
+      render();
+    }
+
+    // [NEW] スキルカードの有効/無効を切り替える
+    function toggleSkillEnabled(skillId) {
+      const sk = (masterData.skills || []).find((x) => String(x.id) === String(skillId));
+      if (!sk) return;
+      sk.enabled = sk.enabled === false ? true : false;
+      saveToStorage();
+      render();
+    }
+
+    // [NEW] スキルカードの山札枚数（deckCount）と効果パラメータ（effects）を編集するタブ
+    function renderSkillsTab() {
+      const skills = (masterData.skills || []).map((s) => ensureSkillEditableShape(s));
+
+      return `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <p class="muted" style="margin:0;">各スキルの山札枚数（deckCount：少ないほどレア）と、競り・推し・枠の効果パラメータを編集できます。</p>
+          <button class="primary" onclick="addSkillCard()">＋ スキルを追加</button>
+        </div>
+        <div class="grid-cards">
+          ${skills.map((sk) => {
+            const fx = sk.effects || {};
+            const isEnabled = sk.enabled !== false;
+            return `
+              <div class="edit-card" style="${isEnabled ? "" : "opacity:0.6;"}">
+                <div class="card-body">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <input type="text" value="${sk.name}" onchange="updateSkillMetaField('${sk.id}', 'name', this.value)" style="flex:1; font-weight:700;" />
+                    <button onclick="toggleSkillEnabled('${sk.id}')">${isEnabled ? "有効" : "無効"}</button>
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">山札枚数 (deckCount)</span>
+                    <input type="number" min="1" max="10" value="${sk.deckCount}" onchange="updateSkillMetaField('${sk.id}', 'deckCount', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">競りダイス補正</span>
+                    <input type="number" min="0" max="6" step="1" placeholder="例: 1" value="${fx.instantDiceBonus ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'instantDiceBonus', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">枠コスト増減</span>
+                    <input type="number" min="-5" max="5" step="1" placeholder="例: -1 / +1" value="${fx.slotCostDelta ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotCostDelta', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">枠コスト0上限</span>
+                    <input type="number" min="0" max="10" step="1" placeholder="例: 2" value="${fx.slotZeroCostMax ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotZeroCostMax', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">枠固定点加算</span>
+                    <input type="number" min="-5" max="10" step="1" placeholder="例: 1" value="${fx.slotFixedBonus ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotFixedBonus', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">枠ダイス最低値</span>
+                    <input type="number" min="1" max="6" step="1" placeholder="例: 3" value="${fx.slotMinDie ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotMinDie', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">枠ダイス数固定</span>
+                    <input type="number" min="1" max="5" step="1" placeholder="例: 3" value="${fx.slotForceDice ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotForceDice', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">枠倍率加算</span>
+                    <input type="number" min="-1" max="2" step="0.05" placeholder="例: 0.1" value="${fx.slotMultBonus ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotMultBonus', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">後半枠追加倍率</span>
+                    <input type="number" min="0" max="2" step="0.05" placeholder="例: 0.05" value="${fx.slotLateExtraMult ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotLateExtraMult', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">枠属性変更</span>
+                    <select onchange="updateSkillEffectParam('${sk.id}', 'slotOverrideAttr', this.value)">
+                      <option value="none" ${!fx.slotOverrideAttr ? "selected" : ""}>変更なし</option>
+                      <option value="Wild" ${fx.slotOverrideAttr === "Wild" ? "selected" : ""}>Wild（全属性扱い）</option>
+                      <option value="Cute" ${fx.slotOverrideAttr === "Cute" ? "selected" : ""}>Cute</option>
+                      <option value="Cool" ${fx.slotOverrideAttr === "Cool" ? "selected" : ""}>Cool</option>
+                      <option value="Passionate" ${fx.slotOverrideAttr === "Passionate" ? "selected" : ""}>Passionate</option>
+                      <option value="Party" ${fx.slotOverrideAttr === "Party" ? "selected" : ""}>Party</option>
+                    </select>
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">推しソロ固定点</span>
+                    <input type="number" min="0" max="10" step="1" placeholder="例: 3" value="${fx.idolSoloOverrideFixed ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'idolSoloOverrideFixed', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">推しソロダイス数</span>
+                    <input type="number" min="1" max="5" step="1" placeholder="例: 3" value="${fx.idolSoloForceDice ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'idolSoloForceDice', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">推しグループトリ倍率</span>
+                    <input type="number" min="0" max="2" step="0.05" placeholder="例: 0.15" value="${fx.idolGroupLastSlotMult ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'idolGroupLastSlotMult', this.value)" />
+                  </div>
+
+                  <div class="field-row">
+                    <span class="muted">競り説明</span>
+                    <input type="text" value="${sk.instantDesc || ""}" onchange="updateSkillMetaField('${sk.id}', 'instantDesc', this.value)" />
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">推し付与説明</span>
+                    <input type="text" value="${sk.idolAttachDesc || ""}" onchange="updateSkillMetaField('${sk.id}', 'idolAttachDesc', this.value)" />
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">枠付与説明</span>
+                    <input type="text" value="${sk.slotAttachDesc || ""}" onchange="updateSkillMetaField('${sk.id}', 'slotAttachDesc', this.value)" />
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    }
+
 
     render();
 
