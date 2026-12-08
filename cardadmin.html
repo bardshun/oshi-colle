@@ -278,7 +278,7 @@
   <header>
     <div class="brand">
       <span>🛠️ アイドルフェス・データ管理ツール</span>
-      <span class="brand-badge">ADMIN / MASTER BUILDER V1.2</span>
+      <span class="brand-badge">ADMIN / MASTER BUILDER V1.3</span>
     </div>
     <div class="toolbar">
       <button class="primary" onclick="importFromSupabase()">☁️ 本番DB（Supabase）から取込</button>
@@ -337,11 +337,129 @@
         { id: "v_large_1", name: "GRAND ARENA", size: "大", maxSlots: 5, budget: 16, cap: 44, enabled: true }
       ],
       skills: [
-        { id: "sk_1", name: "コール＆レスポンス", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +1", slotAttachDesc: "配置枠のダイス出目に +1", enabled: true },
-        { id: "sk_2", name: "鉄板セトリ保証", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス出目 +1", slotAttachDesc: "配置枠のダイス最低値を 3 に保証", enabled: true },
-        { id: "sk_3", name: "エモい転換演出", instantDesc: "競り同点ダイスに +2 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +2", slotAttachDesc: "配置枠のダイス出目に +2", enabled: true },
-        { id: "sk_4", name: "アンコール煽り", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス最低値を 3 に保証", slotAttachDesc: "配置枠のダイス出目に +1", enabled: true }
-      ],
+      {
+        id: "sk_1",
+        name: "コール＆レスポンス",
+        flavorDesc: "最前の常連と事前に掛け合いを合わせ、会場の熱量を一気に引き上げる定番の煽り構成。",
+        deckCount: 3, // よく出る基本カード
+        instantDesc: "競り同点ダイスに +1 補正",
+        idolAttachDesc: "推しグループ配置時の推しボーナス +1",
+        slotAttachDesc: "配置枠のダイス出目に +1",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 1,
+          idolGroupBonus: 1,
+          slotDieBonus: 1
+        }
+      },
+      {
+        id: "sk_2",
+        name: "鉄板セトリ保証",
+        flavorDesc: "どんな客層やハコでも外さない鉄板の流れを組み、大コケを確実に防ぐ堅実プラン。",
+        deckCount: 3, // よく出る基本カード
+        instantDesc: "競り同点ダイスに +1 補正",
+        idolAttachDesc: "推しソロ出撃時のダイス出目 +1",
+        slotAttachDesc: "配置枠のダイス最低値を 3 に保証",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 1,
+          idolSoloDieBonus: 1,
+          slotMinDie: 3
+        }
+      },
+      {
+        id: "sk_3",
+        name: "エモい転換演出",
+        flavorDesc: "照明とSEの繋ぎを工夫して空気を一変させ、観客の感情を揺さぶる演出プラン。",
+        deckCount: 2, // 中くらいの出現頻度
+        instantDesc: "競り同点ダイスに +2 補正",
+        idolAttachDesc: "推しグループ配置時の推しボーナス +2",
+        slotAttachDesc: "配置枠のダイス出目に +2",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 2,
+          idolGroupBonus: 2,
+          slotDieBonus: 2
+        }
+      },
+      {
+        id: "sk_4",
+        name: "アンコール煽り",
+        flavorDesc: "本編終わりの余韻を逃さず拍手を繋ぎ、後半戦やトリの盛り上がりを加速させる。",
+        deckCount: 2, // 中くらいの出現頻度
+        instantDesc: "競り同点ダイスに +1 補正",
+        idolAttachDesc: "推しソロ出撃時のダイス最低値を 3 に保証",
+        slotAttachDesc: "配置枠のダイス出目に +1（後半枠なら倍率 +0.1）",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 1,
+          idolSoloMinDie: 3,
+          slotDieBonus: 1,
+          slotLateExtraMult: 0.1
+        }
+      },
+      {
+        id: "sk_5",
+        name: "ギャラ圧縮交渉",
+        flavorDesc: "「次回も必ず使うので！」と現場の交渉力で出演コストを削り、予算枠を捻出する。",
+        deckCount: 3, // コスト調整の要なのでやや出やすく
+        instantDesc: "競り同点ダイスに +1 補正",
+        idolAttachDesc: "所属グループ配置時のコスト -1（最低0）",
+        slotAttachDesc: "配置枠のグループコストを -1（最低0）",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 1,
+          idolGroupCostDelta: -1,
+          slotCostDelta: -1
+        }
+      },
+      {
+        id: "sk_6",
+        name: "セトリ枠拡張",
+        flavorDesc: "タイムテーブルの尺と枠配分をギリギリまで押し広げ、想定以上のボリュームを盛る。",
+        deckCount: 2,
+        instantDesc: "競り同点ダイスに +1 補正",
+        idolAttachDesc: "ソロ出撃時のコスト +1 扱い",
+        slotAttachDesc: "配置枠のグループコストを +1 扱い",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 1,
+          idolSoloCostDelta: 1,
+          slotCostDelta: 1
+        }
+      },
+      {
+        id: "sk_7",
+        name: "遠征ホーム化",
+        flavorDesc: "アウェイのステージでも独自の空気を作り、ハコ規模の差によるダイス減少を抑える。",
+        deckCount: 2,
+        instantDesc: "競り同点ダイスに +1 補正",
+        idolAttachDesc: "所属グループ配置時、規模不一致でもダイス最低2個保証",
+        slotAttachDesc: "ハコ規模と不一致でもダイス数を 3個 に維持",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 1,
+          idolGroupMinDice: 2,
+          slotForceDice: 3
+        }
+      },
+      {
+        id: "sk_8",
+        name: "クロスオーバー演出",
+        flavorDesc: "異なるカラーやジャンルのグループ同士を自然に繋ぎ、会場全体のコンボを成立させる。",
+        deckCount: 1, // 強力なコンボ接続カードは少なめ（1枚）
+        instantDesc: "競り同点ダイスに +2 補正",
+        idolAttachDesc: "所属グループを全属性（Wild）扱いにする",
+        slotAttachDesc: "配置枠の属性を全属性（Wild）扱い（前後コンボ接続）",
+        enabled: true,
+        effects: {
+          instantDiceBonus: 2,
+          idolGroupOverrideAttr: "Wild",
+          slotOverrideAttr: "Wild"
+        }
+      }
+    ];
+
       trends: [
         { id: "tr_1", name: "グラデーション・ツアー", desc: "隣り合う枠が時計回りサイクル（Cute→Cool→Passionate→Party→Cute）なら1箇所につき +2pt", enabled: true },
         { id: "tr_2", name: "寒暖差・対バンフェス", desc: "隣り合う枠が対角の属性（Cute⇔Passionate / Cool⇔Party）なら1箇所につき +2pt", enabled: true },
@@ -935,12 +1053,13 @@
       render();
     }
 
-    // [NEW] 新規スキルを追加する（必要に応じて管理画面から追加可能）
+    // [MODIFIED] 新規スキル追加時に flavorDesc（カード設定説明）を初期化
     function addSkillCard() {
       const id = `sk_custom_${Date.now()}`;
       masterData.skills.push({
         id,
         name: "新規スキル",
+        flavorDesc: "",
         deckCount: 2,
         instantDesc: "競りダイス +1",
         idolAttachDesc: "推し配置時ボーナス",
@@ -955,6 +1074,7 @@
       render();
     }
 
+
     // [NEW] スキルカードの有効/無効を切り替える
     function toggleSkillEnabled(skillId) {
       const sk = (masterData.skills || []).find((x) => String(x.id) === String(skillId));
@@ -964,14 +1084,17 @@
       render();
     }
 
-    // [NEW] スキルカードの山札枚数（deckCount）と効果パラメータ（effects）を編集するタブ
+    // [MODIFIED] renderSkillsTab のヘッダー部分に「デフォルトに戻す」ボタンを追加
     function renderSkillsTab() {
       const skills = (masterData.skills || []).map((s) => ensureSkillEditableShape(s));
 
       return `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
           <p class="muted" style="margin:0;">各スキルの山札枚数（deckCount：少ないほどレア）と、競り・推し・枠の効果パラメータを編集できます。</p>
-          <button class="primary" onclick="addSkillCard()">＋ スキルを追加</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button onclick="resetSkillsToDefault()">↺ スキルをデフォルトに戻す</button>
+            <button class="primary" onclick="addSkillCard()">＋ スキルを追加</button>
+          </div>
         </div>
         <div class="grid-cards">
           ${skills.map((sk) => {
@@ -984,6 +1107,16 @@
                     <input type="text" value="${sk.name}" onchange="updateSkillMetaField('${sk.id}', 'name', this.value)" style="flex:1; font-weight:700;" />
                     <button onclick="toggleSkillEnabled('${sk.id}')">${isEnabled ? "有効" : "無効"}</button>
                   </div>
+                  <div class="field-row">
+                    <span class="muted">カード設定説明</span>
+                    <input
+                      type="text"
+                      placeholder="例: 転換時間を削って無理やり1枠ねじ込む現場の荒技"
+                      value="${sk.flavorDesc || ""}"
+                      onchange="updateSkillMetaField('${sk.id}', 'flavorDesc', this.value)"
+                    />
+                  </div>
+
 
                   <div class="field-row">
                     <span class="muted">山札枚数 (deckCount)</span>
@@ -1075,6 +1208,24 @@
           }).join("")}
         </div>
       `;
+    }
+    // [NEW] スキル設定のみデフォルト値（DEFAULT_SKILLS または INITIAL_MASTER_DATA.skills）に復元する
+    function resetSkillsToDefault() {
+      const ok = window.confirm("スキル設定をデフォルト（初期値）に戻しますか？\n※グループ・アイドル・ライブハウスの設定はそのまま保持されます。");
+      if (!ok) return;
+
+      const source = (typeof DEFAULT_SKILLS !== "undefined" && Array.isArray(DEFAULT_SKILLS))
+        ? DEFAULT_SKILLS
+        : (INITIAL_MASTER_DATA?.skills || []);
+
+      masterData.skills = source.map((sk) => ({
+        ...sk,
+        effects: { ...(sk.effects || {}) }
+      }));
+
+      uiState.statusMessage = "⚡ スキル設定をデフォルトに戻しました。";
+      saveToStorage();
+      render();
     }
 
 
