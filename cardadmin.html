@@ -278,7 +278,7 @@
   <header>
     <div class="brand">
       <span>🛠️ アイドルフェス・データ管理ツール</span>
-      <span class="brand-badge">ADMIN / MASTER BUILDER</span>
+      <span class="brand-badge">ADMIN / MASTER BUILDER V1.1</span>
     </div>
     <div class="toolbar">
       <button class="primary" onclick="importFromSupabase()">☁️ 本番DB（Supabase）から取込</button>
@@ -576,6 +576,8 @@
         maxSlots: 4,
         budget: 11,
         cap: 32,
+        initialGroupDeal: 3,
+        auctionRounds: 2,
         enabled: true
       });
       saveToStorage();
@@ -585,7 +587,8 @@
     function updateVenueField(venueId, key, value) {
       const v = masterData.venues.find((x) => x.id === venueId);
       if (!v) return;
-      v[key] = ["maxSlots", "budget", "cap"].includes(key) ? Number(value) : value;
+      const numericKeys = ["maxSlots", "budget", "cap", "initialGroupDeal", "auctionRounds"];
+      v[key] = numericKeys.includes(key) ? Number(value) : value;
       saveToStorage();
       render();
     }
@@ -792,38 +795,50 @@
     function renderVenuesTab() {
       return `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-          <p class="muted" style="margin:0;">ライブハウス（共通ハコ）の追加や、枠数・総予算・キャパ上限を編集できます。</p>
+          <p class="muted" style="margin:0;">ライブハウス（共通ハコ）の追加や、枠数・総予算・キャパ上限・初期配布・競り回数を編集できます。</p>
           <button class="primary" onclick="addVenue()">＋ ライブハウスを追加</button>
         </div>
         <div class="grid-cards">
-          ${masterData.venues.map((v) => `
-            <div class="edit-card">
-              <div class="card-body">
-                <div style="display:flex; justify-content:space-between; gap:6px;">
-                  <input type="text" value="${v.name}" onchange="updateVenueField('${v.id}', 'name', this.value)" style="flex:1; font-weight:700;" />
-                  <button class="danger" onclick="removeVenue('${v.id}')">削除</button>
-                </div>
-                <div class="field-row">
-                  <span class="muted">規模</span>
-                  <select onchange="updateVenueField('${v.id}', 'size', this.value)">
-                    ${SIZE_OPTIONS.map((opt) => `<option value="${opt.value}" ${v.size === opt.value ? "selected" : ""}>${opt.value}箱</option>`).join("")}
-                  </select>
-                </div>
-                <div class="field-row">
-                  <span class="muted">最大枠数</span>
-                  <input type="number" min="2" max="8" value="${v.maxSlots}" onchange="updateVenueField('${v.id}', 'maxSlots', this.value)" />
-                </div>
-                <div class="field-row">
-                  <span class="muted">総予算</span>
-                  <input type="number" min="3" max="30" value="${v.budget}" onchange="updateVenueField('${v.id}', 'budget', this.value)" />
-                </div>
-                <div class="field-row">
-                  <span class="muted">キャパ上限</span>
-                  <input type="number" min="10" max="100" value="${v.cap}" onchange="updateVenueField('${v.id}', 'cap', this.value)" />
+          ${masterData.venues.map((v) => {
+            const initDeal = v.initialGroupDeal ?? Math.max(1, (Number(v.maxSlots) || 4) - 1);
+            const rounds = v.auctionRounds ?? (v.size === "小" ? 2 : 3);
+            return `
+              <div class="edit-card">
+                <div class="card-body">
+                  <div style="display:flex; justify-content:space-between; gap:6px;">
+                    <input type="text" value="${v.name}" onchange="updateVenueField('${v.id}', 'name', this.value)" style="flex:1; font-weight:700;" />
+                    <button class="danger" onclick="removeVenue('${v.id}')">削除</button>
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">規模</span>
+                    <select onchange="updateVenueField('${v.id}', 'size', this.value)">
+                      ${SIZE_OPTIONS.map((opt) => `<option value="${opt.value}" ${v.size === opt.value ? "selected" : ""}>${opt.value}箱</option>`).join("")}
+                    </select>
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">最大枠数</span>
+                    <input type="number" min="2" max="8" value="${v.maxSlots}" onchange="updateVenueField('${v.id}', 'maxSlots', this.value)" />
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">総予算</span>
+                    <input type="number" min="3" max="30" value="${v.budget}" onchange="updateVenueField('${v.id}', 'budget', this.value)" />
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">キャパ上限</span>
+                    <input type="number" min="10" max="100" value="${v.cap}" onchange="updateVenueField('${v.id}', 'cap', this.value)" />
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">初期配布数</span>
+                    <input type="number" min="0" max="10" value="${initDeal}" onchange="updateVenueField('${v.id}', 'initialGroupDeal', this.value)" />
+                  </div>
+                  <div class="field-row">
+                    <span class="muted">競り回数</span>
+                    <input type="number" min="0" max="10" value="${rounds}" onchange="updateVenueField('${v.id}', 'auctionRounds', this.value)" />
+                  </div>
                 </div>
               </div>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
       `;
     }

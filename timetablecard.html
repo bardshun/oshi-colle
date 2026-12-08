@@ -386,52 +386,7 @@
       black: "#3f3f46"
     };
 
-    const INITIAL_MASTER_DATA = {
-      idols: [
-        { id: "idol_1", name: "星野 みに", groupId: "grp_1", colorCategory: "pink", colorName: "ピンク", favorite: true, image_url: "" },
-        { id: "idol_2", name: "白銀 れい", groupId: "grp_2", colorCategory: "blue", colorName: "ブルー", favorite: true, image_url: "" },
-        { id: "idol_3", name: "紅林 ほむら", groupId: "grp_3", colorCategory: "red", colorName: "レッド", favorite: false, image_url: "" },
-        { id: "idol_4", name: "天音 ぴこ", groupId: "grp_4", colorCategory: "yellow", colorName: "イエロー", favorite: true, image_url: "" },
-        { id: "idol_5", name: "桜庭 もも", groupId: "grp_1", colorCategory: "pink", colorName: "ピンク", favorite: false, image_url: "" },
-        { id: "idol_6", name: "黒曜 しの", groupId: "grp_2", colorCategory: "purple", colorName: "パープル", favorite: false, image_url: "" },
-        { id: "idol_7", name: "獅子堂 れん", groupId: "grp_3", colorCategory: "orange", colorName: "オレンジ", favorite: true, image_url: "" },
-        { id: "idol_8", name: "夢見 ぱる", groupId: "grp_4", colorCategory: "green", colorName: "グリーン", favorite: false, image_url: "" },
-        { id: "idol_9", name: "橘 ひなた", groupId: "grp_5", colorCategory: "pink", colorName: "ピンク", favorite: false, image_url: "" },
-        { id: "idol_10", name: "藍沢 みなと", groupId: "grp_5", colorCategory: "blue", colorName: "ブルー", favorite: true, image_url: "" },
-        { id: "idol_11", name: "神楽坂 らいむ", groupId: "grp_6", colorCategory: "yellow", colorName: "イエロー", favorite: false, image_url: "" },
-        { id: "idol_12", name: "紫苑 ゆめ", groupId: "grp_6", colorCategory: "purple", colorName: "パープル", favorite: false, image_url: "" },
-        { id: "idol_13", name: "鉄砲塚 ぎん", groupId: "grp_7", colorCategory: "red", colorName: "レッド", favorite: false, image_url: "" },
-        { id: "idol_14", name: "七瀬 かりん", groupId: "grp_7", colorCategory: "orange", colorName: "オレンジ", favorite: true, image_url: "" },
-        { id: "idol_15", name: "朝霧 そら", groupId: "grp_8", colorCategory: "blue", colorName: "ブルー", favorite: false, image_url: "" },
-        { id: "idol_16", name: "百瀬 こなつ", groupId: "grp_8", colorCategory: "green", colorName: "グリーン", favorite: false, image_url: "" }
-      ],
-      groups: [
-        { id: "grp_1", name: "ぱすてる☆めもりー", attr: "Cute", cost: 2, size: "小", oshiBonus: 2, image_url: "" },
-        { id: "grp_2", name: "ノクターン・コード", attr: "Cool", cost: 3, size: "中", oshiBonus: 2, image_url: "" },
-        { id: "grp_3", name: "バーニング・サイレン", attr: "Passionate", cost: 3, size: "中", oshiBonus: 2, image_url: "" },
-        { id: "grp_4", name: "ハイパー☆ぶちあげ団", attr: "Party", cost: 2, size: "小", oshiBonus: 2, image_url: "" },
-        { id: "grp_5", name: "ブルーム・ストリーム", attr: "Cool", cost: 4, size: "大", oshiBonus: 2, image_url: "" },
-        { id: "grp_6", name: "キャンディ・シャワー", attr: "Cute", cost: 3, size: "中", oshiBonus: 2, image_url: "" },
-        { id: "grp_7", name: "アイアン・ビート", attr: "Passionate", cost: 4, size: "大", oshiBonus: 2, image_url: "" },
-        { id: "grp_8", name: "サンシャイン・カーニバル", attr: "Party", cost: 4, size: "大", oshiBonus: 2, image_url: "" }
-      ],
-      skills: [
-        { id: "sk_1", name: "コール＆レスポンス", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +1", slotAttachDesc: "配置枠のダイス出目に +1" },
-        { id: "sk_2", name: "鉄板セトリ保証", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス出目 +1", slotAttachDesc: "配置枠のダイス最低値を 3 に保証" },
-        { id: "sk_3", name: "エモい転換演出", instantDesc: "競り同点ダイスに +2 補正", idolAttachDesc: "推しグループ配置時の推しボーナス +2", slotAttachDesc: "配置枠のダイス出目に +2" },
-        { id: "sk_4", name: "アンコール煽り", instantDesc: "競り同点ダイスに +1 補正", idolAttachDesc: "推しソロ出撃時のダイス最低値を 3 に保証", slotAttachDesc: "配置枠のダイス出目に +1" }
-      ],
-      venues: [
-        { id: "v_small_1", name: "CLUB SPIN", size: "小", maxSlots: 3, budget: 7, cap: 22 },
-        { id: "v_mid_1", name: "HALL CROSS", size: "中", maxSlots: 4, budget: 11, cap: 32 },
-        { id: "v_large_1", name: "GRAND ARENA", size: "大", maxSlots: 5, budget: 16, cap: 44 }
-      ],
-      trends: [
-        { id: "tr_1", name: "グラデーション・ツアー", desc: "隣り合う枠が時計回りサイクル（Cute→Cool→Passionate→Party→Cute）なら1箇所につき +2pt" },
-        { id: "tr_2", name: "寒暖差・対バンフェス", desc: "隣り合う枠が対角の属性（Cute⇔Passionate / Cool⇔Party）なら1箇所につき +2pt" },
-        { id: "tr_3", name: "オールスター大運動会", desc: "タイテ内に異なる属性が3種類以上あれば +3pt、4種類すべて揃えば +6pt" }
-      ]
-    };
+
 
     function loadMasterFromStorageOrDefault() {
       try {
@@ -605,46 +560,47 @@
     // =========================================================================
     // ゲーム初期化
     // =========================================================================
-    // [MODIFIED] キャパ上限廃止・1人用初期配布「枠+3」・競り回数「小2回 / 中大3回」・手持ちグループ増量対応
+    
+    // [MODIFIED] ハコ設定（初期配布・競り回数）と deckCount 山札式スキル配布を組み込んだ startGameFromSetup
     function startGameFromSetup() {
       const playerCount = setupConfig.playerCount;
       const isSoloMode = playerCount === 1;
       const trend = MASTER_DATA.trends.find((t) => t.id === setupConfig.trendId) || MASTER_DATA.trends[0];
       const commonVenue = MASTER_DATA.venues.find((v) => v.id === setupConfig.venueId) || MASTER_DATA.venues[0];
 
+      const { maxSlots, initGroupCount, maxAuctionBySize } = getVenueDealSettings(commonVenue, isSoloMode);
+
       const idolDeck = shuffle(MASTER_DATA.idols);
       let groupDeck = shuffle(MASTER_DATA.groups);
-      const skillPool = shuffle(MASTER_DATA.skills);
+      const skillDeck = createSkillDeckFromMaster(MASTER_DATA.skills, shuffle);
 
-      const maxAuctionBySize = commonVenue.size === "小" ? 2 : 3;
       const perRound = Math.max(playerCount + 1, 3);
 
       // デッキ枚数が少ない場合でも配布・競り・残りピックで不足しないよう必要に応じて山札を補充
       const minNeedForAuction = isSoloMode ? 0 : (maxAuctionBySize * perRound) + 4;
       const desiredTotalCards = isSoloMode
-        ? (commonVenue.maxSlots + 3)
-        : (playerCount * Math.max(commonVenue.maxSlots - 1, 1)) + minNeedForAuction;
+        ? (maxSlots + 3)
+        : (playerCount * initGroupCount) + minNeedForAuction;
 
       while (groupDeck.length < desiredTotalCards && MASTER_DATA.groups.length > 0) {
         groupDeck = groupDeck.concat(shuffle(MASTER_DATA.groups));
       }
 
       const maxPossibleRounds = Math.floor(groupDeck.length / perRound);
-      const totalAuctionRounds = isSoloMode ? 0 : Math.min(maxAuctionBySize, Math.max(1, maxPossibleRounds));
-
-      // 1人用は最初から「枠+3枚」、対戦は競りラウンド（2〜3回）での獲得分と合わせて「枠+2〜3枚」前後になるよう初期配布
-      const initGroupCount = isSoloMode
-        ? (commonVenue.maxSlots + 3)
-        : Math.max(1, commonVenue.maxSlots - 1);
+      const totalAuctionRounds = isSoloMode
+        ? 0
+        : (maxAuctionBySize === 0 ? 0 : Math.min(maxAuctionBySize, Math.max(1, maxPossibleRounds)));
 
       console.log("[startGameFromSetup] 初期化パラメータ:", {
         playerCount,
         isSoloMode,
         venueSize: commonVenue.size,
-        maxSlots: commonVenue.maxSlots,
+        maxSlots,
+        budget: commonVenue.budget,
         initGroupCount,
         totalAuctionRounds,
-        groupDeckCount: groupDeck.length
+        groupDeckCount: groupDeck.length,
+        skillDeckCount: skillDeck.length
       });
 
       const players = [];
@@ -656,12 +612,18 @@
 
         const skills = [];
         for (let k = 0; k < 3; k++) {
-          const baseSk = skillPool[k % skillPool.length];
-          skills.push({
-            ...baseSk,
-            instanceId: `sk_p${i}_${k}_${Math.random().toString(36).slice(2, 6)}`,
-            usedInstant: false
-          });
+          let baseSk = skillDeck.pop();
+          if (!baseSk && MASTER_DATA.skills.length > 0) {
+            const fallback = MASTER_DATA.skills[Math.floor(Math.random() * MASTER_DATA.skills.length)];
+            baseSk = { ...fallback, effects: { ...(fallback.effects || {}) } };
+          }
+          if (baseSk) {
+            skills.push({
+              ...baseSk,
+              instanceId: `sk_p${i}_${k}_${Math.random().toString(36).slice(2, 6)}`,
+              usedInstant: false
+            });
+          }
         }
 
         const initGroups = [];
@@ -697,12 +659,13 @@
         players,
         idolDeck,
         groupDeck,
+        skillDeck,
         auctionPool: [],
         auctionPicks: {},
         auctionIndex: 0,
         totalAuctionRounds,
         logs: [
-          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${commonVenue.maxSlots}枠・予算${commonVenue.budget}・満足度上限なし）」`
+          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${maxSlots}枠・予算${commonVenue.budget}・初期配布${initGroupCount}枚・競り${totalAuctionRounds}回・満足度上限なし）」`
         ]
       };
 
@@ -711,6 +674,41 @@
       }
       screen = "game";
       render();
+    }
+
+    // [NEW] ハコ設定から初期配布枚数と競り回数を取得（未指定時は既存ルール相当のフォールバック）
+    function getVenueDealSettings(venue, isSoloMode) {
+      const maxSlots = Number(venue?.maxSlots) || 4;
+      const hasCustomInit = Number.isFinite(Number(venue?.initialGroupDeal)) && Number(venue.initialGroupDeal) > 0;
+      const hasCustomRounds = Number.isFinite(Number(venue?.auctionRounds)) && Number(venue.auctionRounds) >= 0;
+
+      const initGroupCount = hasCustomInit
+        ? Number(venue.initialGroupDeal)
+        : isSoloMode
+          ? (maxSlots + 3)
+          : Math.max(1, maxSlots - 1);
+
+      const maxAuctionBySize = hasCustomRounds
+        ? Number(venue.auctionRounds)
+        : (venue?.size === "小" ? 2 : 3);
+
+      return { maxSlots, initGroupCount, maxAuctionBySize };
+    }
+
+    // [NEW] スキルマスタの deckCount（山札枚数）をもとにシャッフル済み山札を作る
+    function createSkillDeckFromMaster(skillList, shuffleFn) {
+      const source = Array.isArray(skillList) && skillList.length > 0 ? skillList : DEFAULT_SKILLS;
+      const deck = [];
+      source.forEach((sk) => {
+        const count = Math.max(1, Number(sk.deckCount) || 1);
+        for (let i = 0; i < count; i++) {
+          deck.push({
+            ...sk,
+            effects: { ...(sk.effects || {}) }
+          });
+        }
+      });
+      return typeof shuffleFn === "function" ? shuffleFn(deck) : deck;
     }
 
 
