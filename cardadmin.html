@@ -1084,7 +1084,7 @@
       render();
     }
 
-    // [MODIFIED] renderSkillsTab のヘッダー部分に「デフォルトに戻す」ボタンを追加
+        // [MODIFIED] renderSkillsTab ヘッダーに「スキルをデフォルトに戻す」ボタンを配置
     function renderSkillsTab() {
       const skills = (masterData.skills || []).map((s) => ensureSkillEditableShape(s));
 
@@ -1107,6 +1107,7 @@
                     <input type="text" value="${sk.name}" onchange="updateSkillMetaField('${sk.id}', 'name', this.value)" style="flex:1; font-weight:700;" />
                     <button onclick="toggleSkillEnabled('${sk.id}')">${isEnabled ? "有効" : "無効"}</button>
                   </div>
+
                   <div class="field-row">
                     <span class="muted">カード設定説明</span>
                     <input
@@ -1116,7 +1117,6 @@
                       onchange="updateSkillMetaField('${sk.id}', 'flavorDesc', this.value)"
                     />
                   </div>
-
 
                   <div class="field-row">
                     <span class="muted">山札枚数 (deckCount)</span>
@@ -1209,21 +1209,25 @@
         </div>
       `;
     }
-    // [NEW] スキル設定のみデフォルト値（DEFAULT_SKILLS または INITIAL_MASTER_DATA.skills）に復元する
+
+    // [MODIFIED] DEFAULT_MASTER.skills からスキル設定をデフォルト復元する
     function resetSkillsToDefault() {
       const ok = window.confirm("スキル設定をデフォルト（初期値）に戻しますか？\n※グループ・アイドル・ライブハウスの設定はそのまま保持されます。");
       if (!ok) return;
 
-      const source = (typeof DEFAULT_SKILLS !== "undefined" && Array.isArray(DEFAULT_SKILLS))
-        ? DEFAULT_SKILLS
-        : (INITIAL_MASTER_DATA?.skills || []);
+      const defaultSkills = (typeof DEFAULT_MASTER !== "undefined" && Array.isArray(DEFAULT_MASTER.skills))
+        ? DEFAULT_MASTER.skills
+        : [];
 
-      masterData.skills = source.map((sk) => ({
+      masterData.skills = defaultSkills.map((sk) => ({
         ...sk,
+        flavorDesc: sk.flavorDesc ?? "",
+        deckCount: Math.max(1, Number(sk.deckCount) || 1),
+        enabled: sk.enabled !== false,
         effects: { ...(sk.effects || {}) }
       }));
 
-      uiState.statusMessage = "⚡ スキル設定をデフォルトに戻しました。";
+      uiState.statusMessage = "⚡ スキル設定をデフォルト（DEFAULT_MASTER）に戻しました。";
       saveToStorage();
       render();
     }
