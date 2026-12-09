@@ -278,7 +278,7 @@
   <header>
     <div class="brand">
       <span>🛠️ アイドルフェス・データ管理ツール</span>
-      <span class="brand-badge">ADMIN / MASTER BUILDER V1.4</span>
+      <span class="brand-badge">ADMIN / MASTER BUILDER V1.5</span>
     </div>
     <div class="toolbar">
       <button class="primary" onclick="importFromSupabase()">☁️ 本番DB（Supabase）から取込</button>
@@ -1084,13 +1084,13 @@
       render();
     }
 
-        // [MODIFIED] renderSkillsTab ヘッダーに「スキルをデフォルトに戻す」ボタンを配置
+    // [MODIFIED] describeSkillEffects() で効果説明を自動生成プレビュー表示にした renderSkillsTab
     function renderSkillsTab() {
       const skills = (masterData.skills || []).map((s) => ensureSkillEditableShape(s));
 
       return `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-          <p class="muted" style="margin:0;">各スキルの山札枚数（deckCount：少ないほどレア）と、競り・推し・枠の効果パラメータを編集できます。</p>
+          <p class="muted" style="margin:0;">各スキルの山札枚数（deckCount：少ないほどレア）と、競り・推し・枠の効果パラメータを編集できます。効果説明は設定値から自動生成されます。</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button onclick="resetSkillsToDefault()">↺ スキルをデフォルトに戻す</button>
             <button class="primary" onclick="addSkillCard()">＋ スキルを追加</button>
@@ -1100,6 +1100,7 @@
           ${skills.map((sk) => {
             const fx = sk.effects || {};
             const isEnabled = sk.enabled !== false;
+            const desc = describeSkillEffects(sk);
             return `
               <div class="edit-card" style="${isEnabled ? "" : "opacity:0.6;"}">
                 <div class="card-body">
@@ -1190,17 +1191,10 @@
                     <input type="number" min="0" max="2" step="0.05" placeholder="例: 0.15" value="${fx.idolGroupLastSlotMult ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'idolGroupLastSlotMult', this.value)" />
                   </div>
 
-                  <div class="field-row">
-                    <span class="muted">競り説明</span>
-                    <input type="text" value="${sk.instantDesc || ""}" onchange="updateSkillMetaField('${sk.id}', 'instantDesc', this.value)" />
-                  </div>
-                  <div class="field-row">
-                    <span class="muted">推し付与説明</span>
-                    <input type="text" value="${sk.idolAttachDesc || ""}" onchange="updateSkillMetaField('${sk.id}', 'idolAttachDesc', this.value)" />
-                  </div>
-                  <div class="field-row">
-                    <span class="muted">枠付与説明</span>
-                    <input type="text" value="${sk.slotAttachDesc || ""}" onchange="updateSkillMetaField('${sk.id}', 'slotAttachDesc', this.value)" />
+                  <div class="skill-preview-box" style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(0,0,0,0.04); font-size:0.85em; line-height:1.5;">
+                    <div><strong>競り：</strong>${desc.instantText}</div>
+                    <div><strong>推し付与：</strong>${desc.idolText}</div>
+                    <div><strong>枠付与：</strong>${desc.slotText}</div>
                   </div>
                 </div>
               </div>
@@ -1208,6 +1202,101 @@
           }).join("")}
         </div>
       `;
+    }
+
+
+    // [NEW] effects オブジェクトから「競り／推し／枠」の効果説明文を自動生成する
+    function describeSkillEffects(skill) {
+      const fx = skill?.effects || {};
+      const instantParts = [];
+      const idolParts = [];
+      const slotParts = [];
+
+      // 1. 競り・即時効果
+      if (Number(fx.instantDiceBonus)) {
+        const v = Number(fx.instantDiceBonus);
+        instantParts.push(`競りダイス ${v > 0 ? `+${v}` : v}`);
+      }
+
+      // 2. 推し付与（アイドルアタッチ）効果
+      if (Number(fx.idolGroupBonus)) {
+        const v = Number(fx.idolGroupBonus);
+        idolParts.push(`推しグループ配置時ボーナス ${v > 0 ? `+${v}` : v}`);
+      }
+      if (Number(fx.idolSoloDieBonus)) {
+        const v = Number(fx.idolSoloDieBonus);
+        idolParts.push(`推しソロ出目 ${v > 0 ? `+${v}` : v}`);
+      }
+      if (Number(fx.idolSoloMinDie)) {
+        idolParts.push(`推しソロダイス最低値 ${Number(fx.idolSoloMinDie)}`);
+      }
+      if (Number(fx.idolSoloOverrideFixed)) {
+        idolParts.push(`推しソロ基礎固定点 ${Number(fx.idolSoloOverrideFixed)}`);
+      }
+      if (Number(fx.idolSoloForceDice)) {
+        idolParts.push(`推しソロダイス数 ${Number(fx.idolSoloForceDice)}個`);
+      }
+      if (Number(fx.idolGroupCostDelta)) {
+        const v = Number(fx.idolGroupCostDelta);
+        idolParts.push(`所属グループコスト ${v > 0 ? `+${v}` : v}（最低0）`);
+      }
+      if (Number(fx.idolSoloCostDelta)) {
+        const v = Number(fx.idolSoloCostDelta);
+        idolParts.push(`ソロ出撃コスト ${v > 0 ? `+${v}` : v}`);
+      }
+      if (Number.isFinite(Number(fx.idolGroupZeroCostMax))) {
+        idolParts.push(`コスト${Number(fx.idolGroupZeroCostMax)}以下の所属グループはコスト0`);
+      }
+      if (Number(fx.idolGroupMinDice)) {
+        idolParts.push(`所属グループ規模不一致でもダイス最低${Number(fx.idolGroupMinDice)}個`);
+      }
+      if (fx.idolGroupOverrideAttr) {
+        idolParts.push(`所属グループ属性を ${fx.idolGroupOverrideAttr} 扱い`);
+      }
+      if (Number(fx.idolGroupLastSlotMult)) {
+        const v = Number(fx.idolGroupLastSlotMult);
+        idolParts.push(`推しグループがトリ時 倍率 ${v > 0 ? `+${v}` : v}`);
+      }
+
+      // 3. 枠付与（スロットアタッチ）効果
+      if (Number(fx.slotCostDelta)) {
+        const v = Number(fx.slotCostDelta);
+        slotParts.push(`枠コスト ${v > 0 ? `+${v}` : v}（最低0）`);
+      }
+      if (Number.isFinite(Number(fx.slotZeroCostMax))) {
+        slotParts.push(`元コスト${Number(fx.slotZeroCostMax)}以下なら枠コスト0`);
+      }
+      if (Number(fx.slotFixedBonus)) {
+        const v = Number(fx.slotFixedBonus);
+        slotParts.push(`枠固定点 ${v > 0 ? `+${v}` : v}`);
+      }
+      if (Number(fx.slotDieBonus)) {
+        const v = Number(fx.slotDieBonus);
+        slotParts.push(`枠ダイス出目 ${v > 0 ? `+${v}` : v}`);
+      }
+      if (Number(fx.slotMinDie)) {
+        slotParts.push(`枠ダイス最低値 ${Number(fx.slotMinDie)}`);
+      }
+      if (Number(fx.slotForceDice)) {
+        slotParts.push(`枠ダイス数 ${Number(fx.slotForceDice)}個に固定`);
+      }
+      if (Number(fx.slotMultBonus)) {
+        const v = Number(fx.slotMultBonus);
+        slotParts.push(`枠倍率 ${v > 0 ? `+${v}` : v}`);
+      }
+      if (Number(fx.slotLateExtraMult)) {
+        const v = Number(fx.slotLateExtraMult);
+        slotParts.push(`後半枠追加倍率 ${v > 0 ? `+${v}` : v}`);
+      }
+      if (fx.slotOverrideAttr) {
+        slotParts.push(`枠属性を ${fx.slotOverrideAttr} 扱い`);
+      }
+
+      return {
+        instantText: instantParts.length ? instantParts.join(" / ") : (skill?.instantDesc || "効果なし"),
+        idolText: idolParts.length ? idolParts.join(" / ") : (skill?.idolAttachDesc || "効果なし"),
+        slotText: slotParts.length ? slotParts.join(" / ") : (skill?.slotAttachDesc || "効果なし")
+      };
     }
 
     // [MODIFIED] DEFAULT_MASTER.skills からスキル設定をデフォルト復元する
