@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.10 MASTER SYNC</span>
+      <span class="brand-badge">v4.11 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -939,65 +939,112 @@
       }
     }
 
-    function resolveAuction() {
-      const byGroup = {};
-      const claimedGroupIds = new Set();
-      const losers = [];
+    // [MODIFIED] 希望グループ被り時のサイコロ対決・同点再ロール・即時スキル補正を組み込んだ競り解決処理
+function resolveAuction() {
+  const byGroup = {};
+  const claimedGroupIds = new Set();
+  const losers = [];
 
-      for (const p of state.players) {
-        const gId = state.auctionPicks[p.id];
-        if (!gId) continue;
-        if (!byGroup[gId]) byGroup[gId] = [];
-        byGroup[gId].push(p);
-      }
-
-      for (const [gId, contenders] of Object.entries(byGroup)) {
-        const grp = getGroup(gId);
-        if (contenders.length === 1) {
-          contenders[0].ownedGroups.push(grp);
-          claimedGroupIds.add(String(gId));
-          addLog(`競り：${contenders[0].name} が「${grp.name}」を単独獲得！`);
-        } else {
-          let bestPlayers = [];
-          let bestScore = -1;
-          for (const c of contenders) {
-            const die = rollDie();
-            const instantBonus = c.skills.some((s) => s.usedInstant) ? 1 : 0;
-            const total = die + instantBonus;
-            addLog(`競りダイス：${c.name} は出目 ${die}${instantBonus ? `(+${instantBonus})` : ""} = ${total}`);
-            if (total > bestScore) {
-              bestScore = total;
-              bestPlayers = [c];
-            } else if (total === bestScore) {
-              bestPlayers.push(c);
-            }
-          }
-          const winner = bestPlayers[Math.floor(Math.random() * bestPlayers.length)];
-          winner.ownedGroups.push(grp);
-          claimedGroupIds.add(String(gId));
-          addLog(`競り決着！${winner.name} が「${grp.name}」を獲得しました。`);
-
-          for (const c of contenders) {
-            if (c.id !== winner.id) {
-              losers.push(c.id);
-            }
-          }
-        }
-      }
-
-      const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
-      if (losers.length > 0 && remainingPool.length > 0) {
-        state.loserPickQueue = losers;
-        state.loserRemainingPool = remainingPool;
-        state.activePlayer = state.loserPickQueue[0];
-        state.passScreen = true;
-        addLog(`競り負けフォロー：残りプール（${remainingPool.length}枚）から1枚選択できます。`);
-        render();
-        return;
-      }
-
-      advanceAfterAuctionRound();
+  state.players.forEach((p) => {
+    const gId = state.auctionPicks[p.id];
+    if (gId !== undefined && gId !== null && gId !== "") {
+      if (!byGroup[gId]) byGroup[gId] = [];
+      byGroup[gId].push(p);
+    } else {
+      losers.push(p);
     }
+  });
+
+  Object.keys(byGroup).forEach((gId) => {
+    const contenders = byGroup[gId];
+    const grp = getGroup(gId);
+    const groupName = grp ? grp.name : String(gId);
+
+    // 希望者が1人だけの場合はサイコロ対決なしで確定
+    if (contenders.length === 1) {
+      const winner = contenders[0];
+      if (grp) {
+        winner.ownedGroups.push(grp);
+        claimedGroupIds.add(String(gId));
+      }
+      addLog(`【競り】${groupName} は ${winner.name} が単独希望のため獲得！`);
+      return;
+    }
+
+    // 2人以上が被った場合はサイコロ対決（同点時は同点者のみで再ロール）
+    addLog(`🎲【競り被り！サイコロ対決】「${groupName}」に ${contenders.map((c) => c.name).join(" vs ")} が競合！`);
+
+    let currentContenders = [...contenders];
+    let tieRound = 0;
+    let winner = null;
+    let finalDuelLog = [];
+
+    while (currentContenders.length > 0) {
+      tieRound += 1;
+      const rolls = currentContenders.map((pl) => {
+        const die = rollDie();
+        const instantBonus = (pl.skills || [])
+          .filter((sk) => sk.usedInstant)
+          .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
+        const total = die + instantBonus;
+        return { player: pl, die, instantBonus, total };
+      });
+
+      const roundText = rolls
+        .map((r) => `${r.player.name}：出目${r.die}${r.instantBonus ? `（スキル+${r.instantBonus}）` : ""}＝${r.total}`)
+        .join(" / ");
+      addLog(`🎲 対決${tieRound}回目 → ${roundText}`);
+
+      const maxTotal = Math.max(...rolls.map((r) => r.total));
+      const topEntries = rolls.filter((r) => r.total === maxTotal);
+
+      if (topEntries.length === 1) {
+        winner = topEntries[0].player;
+        finalDuelLog = rolls;
+        break;
+      }
+
+      // 同点が続いた場合は同点者のみで再ロール（最大5回まで）
+      if (tieRound >= 5) {
+        winner = topEntries[0].player;
+        finalDuelLog = rolls;
+        addLog(`⚖️ 5回連続同点のため、抽選順で ${winner.name} が「${groupName}」を獲得！`);
+        break;
+      }
+
+      addLog(`🔁 同点！${topEntries.map((t) => t.player.name).join("・")} でサイコロ再対決！`);
+      currentContenders = topEntries.map((t) => t.player);
+    }
+
+    if (winner && grp) {
+      winner.ownedGroups.push(grp);
+      claimedGroupIds.add(String(gId));
+      const winSummary = finalDuelLog.length > 0 ? `（${tieRound}戦目決着）` : "";
+      addLog(`🏆【競り勝利】${winner.name} がサイコロ対決を制し「${groupName}」を獲得！${winSummary}`);
+    }
+
+    // 勝者以外の希望者は落選キューへ追加
+    contenders.forEach((pl) => {
+      if (!winner || pl.id !== winner.id) {
+        losers.push(pl);
+      }
+    });
+  });
+
+  const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
+  state.loserRemainingPool = remainingPool;
+
+  if (losers.length > 0 && remainingPool.length > 0) {
+    state.loserPickQueue = losers.map((pl) => pl.id);
+    state.activePlayer = state.loserPickQueue[0];
+    state.passScreen = !state.isSoloMode;
+    addLog(`競り落選者（${losers.map((l) => l.name).join("、")}）の残りグループ選択へ進みます。`);
+    render();
+  } else {
+    advanceAfterAuctionRound(losers, remainingPool);
+  }
+}
+
 
     function pickLoserFallbackGroup(groupId) {
       const p = state.players[state.activePlayer];
@@ -2178,77 +2225,86 @@ function runLivePerformance() {
     }
 
         // [MODIFIED] 競り画面（フェーズ3）に現在プレイヤーの手持ちグループカード一覧を追加
-    function renderPhase3() {
-      const p = state.players[state.activePlayer];
-      const usedCost = getUsedCost(p);
-      const remBudget = p.venue.budget - usedCost;
-      const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
+    // [MODIFIED] 被り時はサイコロ対決になる旨と、即時スキルの競りダイス補正を表示する renderPhase3
+function renderPhase3() {
+  const p = state.players[state.activePlayer];
+  const usedCost = getUsedCost(p);
+  const remBudget = p.venue.budget - usedCost;
+  const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
+  const activeInstantBonus = (p.skills || [])
+    .filter((sk) => sk.usedInstant)
+    .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
 
-      return `
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">${p.name}：第${state.auctionIndex + 1}/${state.totalAuctionRounds}回 公開競り（1枚指差し）</h2>
-            <span class="muted">所持：${p.ownedGroups.length}枚 ／ ハコ：${p.venue.name}（${p.venue.size}箱 / 予算${p.venue.budget} / 現在コスト${usedCost} / 残り目安${remBudget}）</span>
-          </div>
-          <p class="muted">規模固定値：小+0 / 中+2 / 大+4。ハコ規模（${p.venue.size}）と一致するとダイス3個、1隣で2個、2離れで1個になります。競り負けても残りプールから1枚選べます。</p>
-          <div class="grid-cards" style="margin-bottom:16px;">
-            ${state.auctionPool.map((grp) => {
-              const isOshi = oshiGroupIds.has(String(grp.id));
-              const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
-              const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
-              const isExactBudget = grp.cost === remBudget;
-              return `
-                <div class="item-card">
-                  ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
-                  <div style="display:flex; justify-content:space-between; gap:6px; align-items:flex-start;">
-                    <strong>${grp.name}</strong>
-                    <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-                  </div>
-                  <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（基礎固定 <strong>+${baseFixed}</strong>）</div>
-                  <div class="muted">ダイス：<strong>${diceCount}個</strong> ／ 推しボーナス：+${grp.oshiBonus}</div>
-                  <div style="display:flex; flex-wrap:wrap; gap:4px; margin:2px 0;">
-                    ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推しグループ (+${grp.oshiBonus})</span>` : ""}
-                    ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致 (ダイス3個)</span>` : ""}
-                    ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 残り予算ジャスト</span>` : ""}
-                  </div>
-                  <button class="primary" onclick="pickAuctionGroup('${grp.id}')">これを狙う</button>
-                </div>
-              `;
-            }).join("")}
-          </div>
+  return `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">競りフェーズ（${state.auctionIndex + 1} / ${state.totalAuctionRounds} 回目）：${p.name} の希望選択</h2>
+        <span class="pill">希望が被ったらサイコロ対決！（同点は再ロール）</span>
+      </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">💼 ${p.name} の手持ちグループカード（${p.ownedGroups.length}枚）</h3>
-          <div class="grid-cards" style="margin-bottom:16px;">
-            ${p.ownedGroups.length === 0
-              ? `<div class="muted" style="font-size:0.85rem;">（現在手持ちグループはありません）</div>`
-              : p.ownedGroups.map((grp) => {
-                  const isOshi = oshiGroupIds.has(String(grp.id));
-                  const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
-                  const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
-                  return `
-                    <div class="item-card" style="background:rgba(255,255,255,0.02);">
-                      <div style="display:flex; justify-content:space-between; gap:6px;">
-                        <strong>${grp.name}</strong>
-                        <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-                      </div>
-                      <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
-                      ${isOshi ? `<div style="font-size:0.78rem; color:var(--accent-2);">💖 推しグループ (+${grp.oshiBonus})</div>` : ""}
-                    </div>
-                  `;
-                }).join("")}
-          </div>
+      <div class="status-strip" style="margin-bottom:14px;">
+        <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>・${p.venue.maxSlots}枠）</div>
+        <div>現在コスト：<strong>${usedCost} / ${p.venue.budget}</strong>（残り予算目安：<strong>${remBudget}</strong>）</div>
+        <div>所持グループ：<strong>${p.ownedGroups.length}枚</strong></div>
+        <div>現在の競りダイス補正：<strong>${activeInstantBonus >= 0 ? `+${activeInstantBonus}` : activeInstantBonus}</strong></div>
+      </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">即時スキル（競りダイス補正）</h3>
-          <div style="display:flex; flex-wrap:wrap; gap:8px;">
-            ${p.skills.map((sk) => `
+      <p class="muted" style="margin-top:0;">
+        獲得したいグループを1つ選んでください。他のプレイヤーと希望が被った場合、該当プレイヤー同士でサイコロ（1d6＋即時スキル補正）を振り、出目合計が高い方が獲得します。
+      </p>
+
+      <div class="grid-cards" style="margin-bottom:16px;">
+        ${state.auctionPool.map((grp) => {
+          const isOshi = oshiGroupIds.has(String(grp.id));
+          const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
+          const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
+          const isExactBudget = grp.cost === remBudget;
+          const pickedByNames = state.players
+            .filter((pl, idx) => idx < state.activePlayer && String(state.auctionPicks[pl.id]) === String(grp.id))
+            .map((pl) => pl.name);
+
+          return `
+            <div class="item-card">
+              ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+              <div style="display:flex; justify-content:space-between; gap:6px;">
+                <strong>${grp.name}</strong>
+                <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+              </div>
+              <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
+              <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
+                ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
+                ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
+                ${pickedByNames.length > 0 ? `<span class="tag" style="color:var(--warn); border:1px solid rgba(255,193,7,0.45);">🎲 ${pickedByNames.join("・")} が希望中（被り対決）</span>` : ""}
+              </div>
+              <button class="primary" onclick="pickAuctionGroup('${grp.id}')">このグループを希望</button>
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      <h3 class="card-title" style="margin-bottom:8px;">手札の即時スキル（この競り中に宣言可能）</h3>
+      <div class="grid-cards">
+        ${p.skills.map((sk) => {
+          const desc = typeof getSkillDescriptions === "function"
+            ? getSkillDescriptions(sk)
+            : { instantText: sk.instantDesc || "" };
+          return `
+            <div class="item-card">
+              <strong>${sk.name}</strong>
+              ${sk.flavorDesc ? `<div class="muted" style="font-size:0.78rem; font-style:italic;">${sk.flavorDesc}</div>` : ""}
+              <div class="muted" style="font-size:0.82rem;">競り効果：${desc.instantText}</div>
               <button ${sk.usedInstant ? "disabled" : ""} onclick="useInstantSkill('${sk.instanceId}')">
-                ${sk.usedInstant ? "使用済：" : "即時発動："}${sk.name}（${sk.instantDesc}）
+                ${sk.usedInstant ? "宣言済み" : "即時スキルを宣言"}
               </button>
-            `).join("")}
-          </div>
-        </div>
-      `;
-    }
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
 
 
 
