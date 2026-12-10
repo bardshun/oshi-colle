@@ -2259,9 +2259,6 @@ function renderPhase3() {
           const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
           const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
           const isExactBudget = grp.cost === remBudget;
-          const pickedByNames = state.players
-            .filter((pl, idx) => idx < state.activePlayer && String(state.auctionPicks[pl.id]) === String(grp.id))
-            .map((pl) => pl.name);
 
           return `
             <div class="item-card">
@@ -2275,7 +2272,6 @@ function renderPhase3() {
                 ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
                 ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
                 ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
-                ${pickedByNames.length > 0 ? `<span class="tag" style="color:var(--warn); border:1px solid rgba(255,193,7,0.45);">🎲 ${pickedByNames.join("・")} が希望中（被り対決）</span>` : ""}
               </div>
               <button class="primary" onclick="pickAuctionGroup('${grp.id}')">このグループを希望</button>
             </div>
