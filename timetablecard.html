@@ -336,7 +336,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.11 MASTER SYNC</span>
+      <span class="brand-badge">v4.12 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -939,7 +939,7 @@
       }
     }
 
-    // [MODIFIED] 希望グループ被り時のサイコロ対決・同点再ロール・即時スキル補正を組み込んだ競り解決処理
+// [MODIFIED] 被りグループを即決せず、プレイヤー操作のサイコロ対決（state.auctionDuel）へ渡す
 function resolveAuction() {
   const byGroup = {};
   const claimedGroupIds = new Set();
@@ -955,12 +955,13 @@ function resolveAuction() {
     }
   });
 
+  const duelQueue = [];
+
   Object.keys(byGroup).forEach((gId) => {
     const contenders = byGroup[gId];
     const grp = getGroup(gId);
     const groupName = grp ? grp.name : String(gId);
 
-    // 希望者が1人だけの場合はサイコロ対決なしで確定
     if (contenders.length === 1) {
       const winner = contenders[0];
       if (grp) {
@@ -971,65 +972,32 @@ function resolveAuction() {
       return;
     }
 
-    // 2人以上が被った場合はサイコロ対決（同点時は同点者のみで再ロール）
-    addLog(`🎲【競り被り！サイコロ対決】「${groupName}」に ${contenders.map((c) => c.name).join(" vs ")} が競合！`);
-
-    let currentContenders = [...contenders];
-    let tieRound = 0;
-    let winner = null;
-    let finalDuelLog = [];
-
-    while (currentContenders.length > 0) {
-      tieRound += 1;
-      const rolls = currentContenders.map((pl) => {
-        const die = rollDie();
-        const instantBonus = (pl.skills || [])
-          .filter((sk) => sk.usedInstant)
-          .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
-        const total = die + instantBonus;
-        return { player: pl, die, instantBonus, total };
-      });
-
-      const roundText = rolls
-        .map((r) => `${r.player.name}：出目${r.die}${r.instantBonus ? `（スキル+${r.instantBonus}）` : ""}＝${r.total}`)
-        .join(" / ");
-      addLog(`🎲 対決${tieRound}回目 → ${roundText}`);
-
-      const maxTotal = Math.max(...rolls.map((r) => r.total));
-      const topEntries = rolls.filter((r) => r.total === maxTotal);
-
-      if (topEntries.length === 1) {
-        winner = topEntries[0].player;
-        finalDuelLog = rolls;
-        break;
-      }
-
-      // 同点が続いた場合は同点者のみで再ロール（最大5回まで）
-      if (tieRound >= 5) {
-        winner = topEntries[0].player;
-        finalDuelLog = rolls;
-        addLog(`⚖️ 5回連続同点のため、抽選順で ${winner.name} が「${groupName}」を獲得！`);
-        break;
-      }
-
-      addLog(`🔁 同点！${topEntries.map((t) => t.player.name).join("・")} でサイコロ再対決！`);
-      currentContenders = topEntries.map((t) => t.player);
-    }
-
-    if (winner && grp) {
-      winner.ownedGroups.push(grp);
-      claimedGroupIds.add(String(gId));
-      const winSummary = finalDuelLog.length > 0 ? `（${tieRound}戦目決着）` : "";
-      addLog(`🏆【競り勝利】${winner.name} がサイコロ対決を制し「${groupName}」を獲得！${winSummary}`);
-    }
-
-    // 勝者以外の希望者は落選キューへ追加
-    contenders.forEach((pl) => {
-      if (!winner || pl.id !== winner.id) {
-        losers.push(pl);
-      }
+    duelQueue.push({
+      groupId: String(gId),
+      group: grp,
+      groupName,
+      allContenders: contenders,
+      contenders: [...contenders],
+      round: 1,
+      rolls: {},
+      tieMessage: "",
+      winnerId: null
     });
   });
+
+  if (duelQueue.length > 0) {
+    state.auctionDuel = {
+      queue: duelQueue,
+      currentIndex: 0,
+      claimedGroupIds: Array.from(claimedGroupIds),
+      losers: losers.map((pl) => pl.id)
+    };
+    state.passScreen = false;
+    const firstDuel = duelQueue[0];
+    addLog(`🎲【競り被り発生】「${firstDuel.groupName}」で ${firstDuel.allContenders.map((c) => c.name).join(" vs ")} のサイコロ対決を開始します！`);
+    render();
+    return;
+  }
 
   const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
   state.loserRemainingPool = remainingPool;
@@ -1043,6 +1011,164 @@ function resolveAuction() {
   } else {
     advanceAfterAuctionRound(losers, remainingPool);
   }
+}
+
+// [NEW] 対決中の指定プレイヤーがサイコロを振って出目を確定する
+function rollAuctionDuelPlayer(playerId) {
+  const duelState = state.auctionDuel;
+  if (!duelState) return;
+  const duel = duelState.queue[duelState.currentIndex];
+  if (!duel || duel.winnerId !== null) return;
+
+  const pl = duel.contenders.find((c) => c.id === playerId);
+  if (!pl || duel.rolls[playerId]) return;
+
+  const die = rollDie();
+  const instantBonus = (pl.skills || [])
+    .filter((sk) => sk.usedInstant)
+    .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
+
+  duel.rolls[playerId] = {
+    die,
+    instantBonus,
+    total: die + instantBonus
+  };
+
+  addLog(`🎲 ${pl.name} がサイコロを振り、出目 ${die}${instantBonus ? `（スキル+${instantBonus}）＝合計 ${die + instantBonus}` : ""} を記録！`);
+  render();
+}
+
+// [NEW] 全員のダイスが揃ったら勝者を判定（同点は同点者のみで再ロール、決着したら次へ）
+function resolveCurrentAuctionDuelRound() {
+  const duelState = state.auctionDuel;
+  if (!duelState) return;
+  const duel = duelState.queue[duelState.currentIndex];
+  if (!duel) return;
+
+  const allRolled = duel.contenders.every((c) => Boolean(duel.rolls[c.id]));
+  if (!allRolled) return;
+
+  const entries = duel.contenders.map((c) => ({
+    player: c,
+    ...duel.rolls[c.id]
+  }));
+
+  const maxTotal = Math.max(...entries.map((e) => e.total));
+  const topEntries = entries.filter((e) => e.total === maxTotal);
+
+  if (topEntries.length > 1 && duel.round < 5) {
+    duel.round += 1;
+    duel.contenders = topEntries.map((t) => t.player);
+    duel.rolls = {};
+    duel.tieMessage = `最高値 ${maxTotal} で ${topEntries.map((t) => t.player.name).join("・")} が同点！第${duel.round}ラウンドで再対決してください。`;
+    addLog(`🔁「${duel.groupName}」は ${topEntries.map((t) => t.player.name).join("・")} が同点（${maxTotal}）のため再対決！`);
+    render();
+    return;
+  }
+
+  const winner = topEntries[0].player;
+  duel.winnerId = winner.id;
+  duel.tieMessage = "";
+
+  if (duel.group) {
+    winner.ownedGroups.push(duel.group);
+    if (!duelState.claimedGroupIds.includes(String(duel.groupId))) {
+      duelState.claimedGroupIds.push(String(duel.groupId));
+    }
+  }
+
+  // 勝者以外の希望者を落選リストへ追加
+  duel.allContenders.forEach((c) => {
+    if (c.id !== winner.id && !duelState.losers.includes(c.id)) {
+      duelState.losers.push(c.id);
+    }
+  });
+
+  addLog(`🏆【対決勝利】${winner.name} が「${duel.groupName}」を獲得！`);
+
+  // 次の被りグループがあれば進み、なければ落選者フォローまたは次ラウンドへ
+  if (duelState.currentIndex + 1 < duelState.queue.length) {
+    duelState.currentIndex += 1;
+    const nextDuel = duelState.queue[duelState.currentIndex];
+    addLog(`🎲 続いて「${nextDuel.groupName}」のサイコロ対決（${nextDuel.allContenders.map((c) => c.name).join(" vs ")}）を開始します！`);
+    render();
+    return;
+  }
+
+  const claimedSet = new Set(duelState.claimedGroupIds.map(String));
+  const losers = duelState.losers
+    .map((id) => state.players.find((pl) => pl.id === id))
+    .filter(Boolean);
+  const remainingPool = state.auctionPool.filter((g) => !claimedSet.has(String(g.id)));
+
+  state.auctionDuel = null;
+  state.loserRemainingPool = remainingPool;
+
+  if (losers.length > 0 && remainingPool.length > 0) {
+    state.loserPickQueue = losers.map((pl) => pl.id);
+    state.activePlayer = state.loserPickQueue[0];
+    state.passScreen = !state.isSoloMode;
+    addLog(`競り落選者（${losers.map((l) => l.name).join("、")}）の残りグループ選択へ進みます。`);
+    render();
+  } else {
+    advanceAfterAuctionRound(losers, remainingPool);
+  }
+}
+// [NEW] 競り被り時のサイコロ対決画面を描画する
+function renderAuctionDuel() {
+  const duelState = state.auctionDuel;
+  if (!duelState) return renderPhase3();
+  const duel = duelState.queue[duelState.currentIndex];
+  if (!duel) return renderPhase3();
+
+  const allRolled = duel.contenders.every((c) => Boolean(duel.rolls[c.id]));
+
+  return `
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">🎲 競り被りサイコロ対決（${duelState.currentIndex + 1} / ${duelState.queue.length} 件目・第${duel.round}戦）</h2>
+        <span class="pill">対象：${duel.groupName}</span>
+      </div>
+
+      <p class="muted" style="margin-top:0;">
+        「<strong>${duel.groupName}</strong>」に希望が被りました！対決メンバーはそれぞれ「サイコロを振る」を押して出目を確定してください。
+      </p>
+
+      ${duel.tieMessage ? `
+        <div class="status-strip" style="margin-bottom:12px; background:rgba(255,193,7,0.12);">
+          <div class="warn"><strong>🔁 ${duel.tieMessage}</strong></div>
+        </div>
+      ` : ""}
+
+      <div class="grid-cards" style="margin-bottom:16px;">
+        ${duel.contenders.map((c) => {
+          const r = duel.rolls[c.id];
+          return `
+            <div class="item-card ${r ? "selected" : ""}">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong>${c.name}</strong>
+                <span class="tag">${r ? "出目確定" : "未ロール"}</span>
+              </div>
+              <div style="font-size:1.1rem; margin:6px 0;">
+                ${r
+                  ? `🎲 出目 <strong>${r.die}</strong>${r.instantBonus ? ` ＋ スキル <strong>+${r.instantBonus}</strong>` : ""} ＝ <strong>${r.total}</strong>`
+                  : `<span class="muted">サイコロ未振り</span>`}
+              </div>
+              <button class="primary" ${r ? "disabled" : ""} onclick="rollAuctionDuelPlayer(${c.id})">
+                ${r ? "ロール済み" : `🎲 ${c.name} がサイコロを振る`}
+              </button>
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      <div style="display:flex; justify-content:flex-end;">
+        <button class="primary" ${!allRolled ? "disabled" : ""} onclick="resolveCurrentAuctionDuelRound()">
+          ${allRolled ? "出目を確定して勝敗を決める" : "全員のサイコロを振ってください"}
+        </button>
+      </div>
+    </div>
+  `;
 }
 
 
@@ -1963,99 +2089,105 @@ function runLivePerformance() {
 
     // [MODIFIED] 初期手札確認ステップ（introHandConfirm）および1枠ずつのライブ公開分岐に対応
         // [MODIFIED] 初期カード配布ステップ中は introHandConfirm.playerIndex を基準にパス＆スルーと画面を描画
-    function render() {
-      const app = document.getElementById("app");
+// [MODIFIED] フェーズ3で state.auctionDuel 進行中は renderAuctionDuel() を描画するよう追加
+function render() {
+  const app = document.getElementById("app");
 
-      if (screen === "title") {
-        app.innerHTML = renderTitleScreen();
-        return;
-      }
+  if (screen === "title") {
+    app.innerHTML = renderTitleScreen();
+    return;
+  }
 
-      if (screen === "setup") {
-        app.innerHTML = renderSetupScreen();
-        return;
-      }
+  if (screen === "setup") {
+    app.innerHTML = renderSetupScreen();
+    return;
+  }
 
-      const phaseNames = state.isSoloMode
-        ? ["1. 推し厳選", "2. (スキップ)", "3. (スキップ)", "4. タイテ試算", "5. スコア結果"]
-        : ["1. 推し厳選", "2. 初期カード配布", "3. 公開競り", "4. タイテ＆アタッチ", "5. ライブ開演・結果"];
+  const phaseNames = state.isSoloMode
+    ? ["1. 推し厳選", "2. (スキップ)", "3. (スキップ)", "4. タイテ試算", "5. スコア結果"]
+    : ["1. 推し厳選", "2. 初期カード配布", "3. 公開競り", "4. タイテ＆アタッチ", "5. ライブ開演・結果"];
 
-      const phaseBarHtml = `
-        <div class="phase-bar">
-          ${phaseNames.map((label, idx) => {
-            const pNum = idx + 1;
-            const cls = pNum === state.phase ? "current" : pNum < state.phase ? "done" : "";
-            return `<div class="phase-step ${cls}">${label}</div>`;
-          }).join("")}
+  const phaseBarHtml = `
+    <div class="phase-bar">
+      ${phaseNames.map((label, idx) => {
+        const pNum = idx + 1;
+        const cls = pNum === state.phase ? "current" : pNum < state.phase ? "done" : "";
+        return `<div class="phase-step ${cls}">${label}</div>`;
+      }).join("")}
+    </div>
+  `;
+
+  const commonStageHtml = `
+    <div class="two-col">
+      <div class="card">
+        <div class="card-header">
+          <span class="tag">本日のトレンド（共通）</span>
+          <span class="muted">テーマ</span>
         </div>
-      `;
+        <h2 class="card-title" style="margin-bottom:4px;">${state.trend.name}</h2>
+        <div>${state.trend.desc}</div>
+      </div>
 
-      const commonStageHtml = `
-        <div class="two-col">
-          <div class="card">
-            <div class="card-header">
-              <span class="tag">本日のトレンド（共通）</span>
-              <span class="muted">テーマ</span>
-            </div>
-            <h2 class="card-title" style="margin-bottom:4px;">${state.trend.name}</h2>
-            <div>${state.trend.desc}</div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <span class="tag">本日のハコ（共通・${state.venue.size}箱）</span>
-              <span class="muted">規模一致でダイス3個 / 1隣2個 / 2離れ1個</span>
-            </div>
-            <h2 class="card-title" style="margin-bottom:4px;">${state.venue.name}</h2>
-            <div class="status-strip" style="margin-top:8px;">
-              <div>最大枠：<strong>${state.venue.maxSlots}枠</strong></div>
-              <div>総予算：<strong>${state.venue.budget}pt</strong></div>
-              <div>満足度上限：<strong>なし（青天井）</strong></div>
-            </div>
-          </div>
+      <div class="card">
+        <div class="card-header">
+          <span class="tag">本日のハコ（共通・${state.venue.size}箱）</span>
+          <span class="muted">規模一致でダイス3個 / 1隣2個 / 2離れ1個</span>
         </div>
-      `;
-
-      let bodyHtml = "";
-      if (state.passScreen && state.phase < 5) {
-        const isIntroHandTurn = Boolean(state.introHandConfirm && state.introHandConfirm.active);
-        const targetPlayerIdx = isIntroHandTurn ? state.introHandConfirm.playerIndex : state.activePlayer;
-        state.activePlayer = targetPlayerIdx;
-        const nextP = state.players[targetPlayerIdx];
-        const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
-        bodyHtml = `
-          <div class="pass-screen">
-            <p class="muted">${isIntroHandTurn ? "初期カード配布・パス＆スルー画面" : isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
-            <h2>次は <strong>${nextP.name}</strong> の番です</h2>
-            <p class="muted">他のプレイヤーは画面を見ないようご注意ください。</p>
-            <button class="primary" onclick="confirmPass()">${nextP.name} の手番を開始する</button>
-          </div>
-        `;
-      } else if (state.introHandConfirm && state.introHandConfirm.active && state.phase === 2) {
-        bodyHtml = renderIntroHandScreen();
-      } else if (state.phase === 1) {
-        bodyHtml = renderPhase1();
-      } else if (state.phase === 2) {
-        bodyHtml = renderIntroHandScreen();
-      } else if (state.phase === 3) {
-        bodyHtml = state.loserPickQueue.length > 0 ? renderAuctionLoserPick() : renderPhase3();
-      } else if (state.phase === 4) {
-        bodyHtml = renderPhase4();
-      } else if (state.phase === 5) {
-        bodyHtml = renderPhase5();
-      }
-
-      const logHtml = `
-        <div class="card">
-          <h3 class="card-title" style="margin-bottom:8px;">📜 進行ログ</h3>
-          <div class="log-box">
-            ${state.logs.map((l) => `<div>${l}</div>`).join("")}
-          </div>
+        <h2 class="card-title" style="margin-bottom:4px;">${state.venue.name}</h2>
+        <div class="status-strip" style="margin-top:8px;">
+          <div>最大枠：<strong>${state.venue.maxSlots}枠</strong></div>
+          <div>総予算：<strong>${state.venue.budget}pt</strong></div>
+          <div>満足度上限：<strong>なし（青天井）</strong></div>
         </div>
-      `;
+      </div>
+    </div>
+  `;
 
-      app.innerHTML = phaseBarHtml + commonStageHtml + bodyHtml + logHtml;
+  let bodyHtml = "";
+  if (state.passScreen && state.phase < 5) {
+    const isIntroHandTurn = Boolean(state.introHandConfirm && state.introHandConfirm.active);
+    const targetPlayerIdx = isIntroHandTurn ? state.introHandConfirm.playerIndex : state.activePlayer;
+    state.activePlayer = targetPlayerIdx;
+    const nextP = state.players[targetPlayerIdx];
+    const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
+    bodyHtml = `
+      <div class="pass-screen">
+        <p class="muted">${isIntroHandTurn ? "初期カード配布・パス＆スルー画面" : isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
+        <h2>次は <strong>${nextP.name}</strong> の番です</h2>
+        <p class="muted">他のプレイヤーは画面を見ないようご注意ください。</p>
+        <button class="primary" onclick="confirmPass()">${nextP.name} の手番を開始する</button>
+      </div>
+    `;
+  } else if (state.introHandConfirm && state.introHandConfirm.active && state.phase === 2) {
+    bodyHtml = renderIntroHandScreen();
+  } else if (state.phase === 1) {
+    bodyHtml = renderPhase1();
+  } else if (state.phase === 2) {
+    bodyHtml = renderIntroHandScreen();
+  } else if (state.phase === 3) {
+    if (state.auctionDuel) {
+      bodyHtml = renderAuctionDuel();
+    } else {
+      bodyHtml = state.loserPickQueue.length > 0 ? renderAuctionLoserPick() : renderPhase3();
     }
+  } else if (state.phase === 4) {
+    bodyHtml = renderPhase4();
+  } else if (state.phase === 5) {
+    bodyHtml = renderPhase5();
+  }
+
+  const logHtml = `
+    <div class="card">
+      <h3 class="card-title" style="margin-bottom:8px;">📜 進行ログ</h3>
+      <div class="log-box">
+        ${state.logs.map((l) => `<div>${l}</div>`).join("")}
+      </div>
+    </div>
+  `;
+
+  app.innerHTML = phaseBarHtml + commonStageHtml + bodyHtml + logHtml;
+}
+
 
 
     function renderTitleScreen() {
