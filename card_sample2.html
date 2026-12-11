@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>独立カード表示ルーチン（大・中・小 / 表裏プログラム制御 / モーダル拡大）</title>
+<title>独立カード表示ルーチン（フリップ演出・属性枠カラー調整版）</title>
 <style>
   :root {
     --lh-bg: #161822;
@@ -19,16 +19,17 @@
   }
 
   /* =========================================================================
-     属性別カラーテーマ（Cute / Cool / Passionate / Party / Wild / Skill）
+     属性別カラー定義（Cute:ピンク / Cool:青 / Passionate:オレンジ / Party:黄色）
+     枠線（--lh-main）に属性色を強く反映し、右肩バッジも維持
      ========================================================================= */
   .lh-card-box {
-    --lh-main: #ff75a0;
-    --lh-sub: #ffb6c1;
-    --lh-bg-start: #fff0f5;
-    --lh-bg-end: #ffd1dc;
-    --lh-border: #ffffff;
-    --lh-accent: #e91e63;
-    --lh-shine: rgba(255, 182, 193, 0.55);
+    --lh-main: #ff4f8b;
+    --lh-sub: #ff9ebb;
+    --lh-bg-start: #fff0f6;
+    --lh-bg-end: #ffd6e7;
+    --lh-border: #ff4f8b;
+    --lh-accent: #d81b60;
+    --lh-shine: rgba(255, 79, 139, 0.45);
 
     position: relative;
     perspective: 1200px;
@@ -38,43 +39,58 @@
 
   .lh-card-box[data-attr="Cool"],
   .lh-card-box[data-attr="cool"] {
-    --lh-main: #4a90e2;
-    --lh-sub: #a1c4fd;
-    --lh-bg-start: #f0f8ff;
-    --lh-bg-end: #c2e9fb;
+    --lh-main: #2979ff;
+    --lh-sub: #82b1ff;
+    --lh-bg-start: #eef6ff;
+    --lh-bg-end: #cde3ff;
+    --lh-border: #2979ff;
     --lh-accent: #1565c0;
-    --lh-shine: rgba(161, 196, 253, 0.55);
+    --lh-shine: rgba(41, 121, 255, 0.45);
   }
 
   .lh-card-box[data-attr="Passionate"],
   .lh-card-box[data-attr="passion"],
   .lh-card-box[data-attr="passionate"] {
-    --lh-main: #ffa726;
-    --lh-sub: #ffe082;
-    --lh-bg-start: #fffde7;
-    --lh-bg-end: #ffe082;
-    --lh-accent: #ef6c00;
-    --lh-shine: rgba(255, 224, 130, 0.55);
+    --lh-main: #ff7b00;
+    --lh-sub: #ffb76b;
+    --lh-bg-start: #fff6ec;
+    --lh-bg-end: #ffe0bd;
+    --lh-border: #ff7b00;
+    --lh-accent: #c65100;
+    --lh-shine: rgba(255, 123, 0, 0.45);
   }
 
   .lh-card-box[data-attr="Party"],
   .lh-card-box[data-attr="party"] {
-    --lh-main: #ab47bc;
-    --lh-sub: #ce93d8;
-    --lh-bg-start: #fdf4ff;
-    --lh-bg-end: #e1bee7;
-    --lh-accent: #7b1fa2;
-    --lh-shine: rgba(206, 147, 216, 0.55);
+    --lh-main: #eab308;
+    --lh-sub: #fde047;
+    --lh-bg-start: #fefce8;
+    --lh-bg-end: #fef08a;
+    --lh-border: #eab308;
+    --lh-accent: #854d0e;
+    --lh-shine: rgba(234, 179, 8, 0.48);
   }
 
   .lh-card-box[data-attr="Wild"],
   .lh-card-box[data-attr="wild"] {
-    --lh-main: #26a69a;
-    --lh-sub: #80cbc4;
-    --lh-bg-start: #e0f2f1;
-    --lh-bg-end: #b2dfdb;
-    --lh-accent: #00695c;
-    --lh-shine: rgba(128, 203, 196, 0.55);
+    --lh-main: #14b8a6;
+    --lh-sub: #5eead4;
+    --lh-bg-start: #f0fdfa;
+    --lh-bg-end: #ccfbf1;
+    --lh-border: #14b8a6;
+    --lh-accent: #0f766e;
+    --lh-shine: rgba(20, 184, 166, 0.42);
+  }
+
+  /* アイドルカード・スキルカードは既存定義を維持 */
+  .lh-card-box[data-card-type="idol"] {
+    --lh-main: #ec4899;
+    --lh-sub: #f9a8d4;
+    --lh-bg-start: #fdf2f8;
+    --lh-bg-end: #fbcfe8;
+    --lh-border: #ec4899;
+    --lh-accent: #be185d;
+    --lh-shine: rgba(236, 72, 153, 0.42);
   }
 
   .lh-card-box[data-card-type="skill"] {
@@ -82,8 +98,9 @@
     --lh-sub: #b39ddb;
     --lh-bg-start: #f3e5f5;
     --lh-bg-end: #d1c4e9;
+    --lh-border: #7e57c2;
     --lh-accent: #4527a0;
-    --lh-shine: rgba(179, 157, 219, 0.55);
+    --lh-shine: rgba(126, 87, 194, 0.45);
   }
 
   /* =========================================================================
@@ -110,15 +127,19 @@
   }
 
   /* =========================================================================
-     3Dフリップ構造（プログラムの isFaceDown 状態のみで制御）
+     プログラム制御の3Dフリップ演出
+     ※ホバーやカードクリックでは裏返らない
      ========================================================================= */
   .lh-card-inner {
     width: 100%;
     height: 100%;
     position: relative;
     transform-style: preserve-3d;
-    transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
     transform: rotateY(0deg);
+  }
+
+  .lh-card-inner.is-animating {
+    transition: transform 0.65s cubic-bezier(0.34, 1.45, 0.64, 1);
   }
 
   .lh-card-box.is-face-down .lh-card-inner {
@@ -132,7 +153,7 @@
     -webkit-backface-visibility: hidden;
     box-sizing: border-box;
     overflow: hidden;
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35), 0 0 12px var(--lh-shine);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38), 0 0 14px var(--lh-shine);
   }
 
   .lh-card-box[data-size="lg"] .lh-card-face { border-radius: 22px; }
@@ -143,7 +164,7 @@
   .lh-card-back {
     transform: rotateY(180deg);
     background: linear-gradient(135deg, #272b40 0%, #181a28 100%);
-    border: 3px solid rgba(255, 255, 255, 0.25);
+    border: 3px solid rgba(255, 255, 255, 0.28);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -170,18 +191,19 @@
   .lh-card-box[data-size="md"] .lh-card-back-emblem { font-size: 11px; }
   .lh-card-box[data-size="sm"] .lh-card-back-emblem { font-size: 9px; padding: 4px 6px; }
 
-  /* 表面デザイン */
+  /* 表面デザイン（属性枠色を強調） */
   .lh-card-front {
     background: linear-gradient(160deg, var(--lh-bg-start) 0%, var(--lh-bg-end) 100%);
-    border: 3px solid var(--lh-border);
+    border-style: solid;
+    border-color: var(--lh-border);
     display: flex;
     flex-direction: column;
     color: #2d2a32;
   }
 
-  .lh-card-box[data-size="lg"] .lh-card-front { border-width: 5px; padding: 10px; gap: 8px; }
-  .lh-card-box[data-size="md"] .lh-card-front { border-width: 3px; padding: 7px; gap: 5px; }
-  .lh-card-box[data-size="sm"] .lh-card-front { border-width: 2px; padding: 5px; gap: 4px; }
+  .lh-card-box[data-size="lg"] .lh-card-front { border-width: 6px; padding: 10px; gap: 8px; }
+  .lh-card-box[data-size="md"] .lh-card-front { border-width: 4px; padding: 7px; gap: 5px; }
+  .lh-card-box[data-size="sm"] .lh-card-front { border-width: 3.5px; padding: 5px; gap: 4px; }
 
   .lh-card-front::after {
     content: "";
@@ -204,8 +226,8 @@
     justify-content: space-between;
     align-items: center;
     gap: 4px;
-    background: rgba(255, 255, 255, 0.92);
-    border: 1.5px solid var(--lh-sub);
+    background: rgba(255, 255, 255, 0.94);
+    border: 1.5px solid var(--lh-main);
     z-index: 2;
   }
 
@@ -222,26 +244,34 @@
   }
 
   .lh-card-box[data-size="lg"] .lh-card-title { font-size: 14px; }
-  .lh-card-box[data-size="md"] .lh-card-title { font-size: 11.5px; }
-  .lh-card-box[data-size="sm"] .lh-card-title { font-size: 10px; }
+  .lh-card-box[data-size="md"] .lh-card-title { font-size: 11px; }
+  .lh-card-box[data-size="sm"] .lh-card-title { font-size: 9.5px; }
 
+  /* 右肩バッジ（Partyの黄色背景でも視認できるよう文字色調整） */
   .lh-card-attr-badge {
     font-weight: 900;
-    color: #fff;
+    color: #ffffff;
     background: var(--lh-main);
     border-radius: 999px;
     flex-shrink: 0;
+    line-height: 1.2;
+  }
+
+  .lh-card-box[data-attr="Party"] .lh-card-attr-badge,
+  .lh-card-box[data-attr="party"] .lh-card-attr-badge {
+    color: #2c2000;
   }
 
   .lh-card-box[data-size="lg"] .lh-card-attr-badge { font-size: 11px; padding: 2px 8px; }
-  .lh-card-box[data-size="md"] .lh-card-attr-badge { font-size: 9.5px; padding: 1px 6px; }
+  .lh-card-box[data-size="md"] .lh-card-attr-badge { font-size: 9px; padding: 1.5px 6px; }
+  .lh-card-box[data-size="sm"] .lh-card-attr-badge { font-size: 8px; padding: 1px 5px; }
 
   /* イラスト枠 */
   .lh-card-media {
     flex: 1 1 auto;
     min-height: 0;
-    background: rgba(255, 255, 255, 0.85);
-    border: 2px solid #ffffff;
+    background: rgba(255, 255, 255, 0.88);
+    border: 2px solid var(--lh-main);
     overflow: hidden;
     position: relative;
     z-index: 2;
@@ -250,7 +280,7 @@
     justify-content: center;
   }
 
-  .lh-card-box[data-size="lg"] .lh-card-media { border-radius: 14px; border-width: 3px; }
+  .lh-card-box[data-size="lg"] .lh-card-media { border-radius: 14px; }
   .lh-card-box[data-size="md"] .lh-card-media { border-radius: 10px; }
   .lh-card-box[data-size="sm"] .lh-card-media { border-radius: 8px; }
 
@@ -269,13 +299,13 @@
     justify-content: center;
     font-weight: 900;
     color: var(--lh-accent);
-    background: radial-gradient(circle at top left, rgba(255, 255, 255, 0.8), transparent);
+    background: radial-gradient(circle at top left, rgba(255, 255, 255, 0.85), transparent);
   }
 
   /* 情報フッター（lg / md） */
   .lh-card-foot {
-    background: rgba(255, 255, 255, 0.94);
-    border: 1.5px solid var(--lh-sub);
+    background: rgba(255, 255, 255, 0.95);
+    border: 1.5px solid var(--lh-main);
     z-index: 2;
     display: flex;
     flex-direction: column;
@@ -366,24 +396,19 @@
     cursor: pointer;
   }
 
-  .lh-modal-close:hover {
-    background: rgba(255, 255, 255, 0.22);
-  }
-
-  /* テスト用レイアウト */
   .demo-row {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     gap: 18px;
-    margin-bottom: 28px;
+    margin-bottom: 24px;
   }
 
   .demo-controls {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-bottom: 20px;
+    margin-bottom: 18px;
   }
 
   .demo-controls button {
@@ -399,7 +424,6 @@
 </head>
 <body>
 
-  <!-- 大表示モーダル（中・小カードをタップしたときに開く） -->
   <div id="lhCardModalBackdrop" class="lh-modal-backdrop" onclick="LivehouseCardUI.handleBackdropClick(event)">
     <div class="lh-modal-panel" onclick="event.stopPropagation()">
       <button class="lh-modal-close" type="button" onclick="LivehouseCardUI.closeModal()">✕ 閉じる</button>
@@ -407,28 +431,16 @@
     </div>
   </div>
 
-  <!-- =======================================================================
-       単体テスト用デモエリア（本編統合時は body 内のデモ要素は不要）
-       ======================================================================= -->
-  <div style="max-width: 1100px; margin: 0 auto;">
-    <h2 style="margin: 0 0 10px;">カード表示ルーチン単体テスト</h2>
-    <p style="margin: 0 0 14px; color: #cbd5e1; font-size: 14px;">
-      カード自体をクリックしても裏返りません。表裏反転はプログラム（ボタン）から実行します。中・小カードをタップすると大表示モーダルが開きます。
-    </p>
+  <div style="max-width: 1120px; margin: 0 auto;">
+    <h2 style="margin: 0 0 10px;">カード表示ルーチン（フリップ演出・属性枠カラー調整版）</h2>
     <div class="demo-controls">
-      <button type="button" onclick="demoToggleFaceDown()">プログラム：一斉 表裏反転</button>
+      <button type="button" onclick="demoFlipAll(true)">プログラム演出：一斉 裏向きへ反転</button>
+      <button type="button" onclick="demoFlipAll(false)">プログラム演出：一斉 表向きへ反転</button>
     </div>
     <div id="demoContainer"></div>
   </div>
 
   <script>
-    /**
-     * 独立カード表示ルーチン
-     * - カード自体のクリックでは裏返らない（isFaceDown は外部/プログラム状態でのみ制御）
-     * - 状況依存の可変情報（推し発動・予算一致・選択状態など）はカード内に含めない
-     * - size: "lg"（大・フル表示） | "md"（中・控えめ） | "sm"（小・名前＋画像／属性色中心）
-     * - md / sm クリック時に lg カードをモーダル表示
-     */
     const LivehouseCardUI = (() => {
       const DEFAULT_BACK_IMAGE = "card-back.jpg";
       const ATTR_LABEL_MAP = {
@@ -439,8 +451,8 @@
         Wild: "Wild"
       };
 
-      // モーダル再描画用に直近のカード定義を保持するストア
       const cardRegistry = new Map();
+      const faceDownStateByKey = new Map();
       let nextAutoId = 1;
 
       function escapeHtml(value) {
@@ -475,12 +487,13 @@
         return data.effectSummary || data.slotAttachDesc || data.idolAttachDesc || data.instantDesc || "";
       }
 
-      function registerCardDefinition(cardType, data, backImage) {
+      function registerCardDefinition(cardType, data, backImage, stateKey) {
         const regId = `lh_card_${nextAutoId++}`;
         cardRegistry.set(regId, {
           cardType,
           data,
-          backImage: backImage || DEFAULT_BACK_IMAGE
+          backImage: backImage || DEFAULT_BACK_IMAGE,
+          stateKey: stateKey || null
         });
         return regId;
       }
@@ -495,7 +508,7 @@
         `;
       }
 
-      function renderMediaSection(data, size, attr) {
+      function renderMediaSection(data, attr) {
         const title = escapeHtml(data.name || "CARD");
         const imgUrl = data.image_url || data.imageUrl || "";
         const fallbackText = escapeHtml((data.name || attr || "?").slice(0, 2));
@@ -519,16 +532,17 @@
       function renderFrontFace(cardType, data, size) {
         const name = escapeHtml(data.name || "無題カード");
         const attr = cardType === "skill" ? "Skill" : normalizeAttr(data.attr || data.colorCategory || "Cute");
-        const attrLabel = ATTR_LABEL_MAP[attr] || attr;
+        const attrLabel = cardType === "skill" ? "SKILL" : (ATTR_LABEL_MAP[attr] || attr);
 
         if (size === "sm") {
-          // 小表示：基本はカード名と画像（属性色）のみ
+          // 小表示：枠色＋右肩バッジ＋カード名＋画像
           return `
             <div class="lh-card-face lh-card-front">
               <div class="lh-card-head">
                 <span class="lh-card-title">${name}</span>
+                <span class="lh-card-attr-badge">${escapeHtml(attrLabel)}</span>
               </div>
-              ${renderMediaSection(data, size, attr)}
+              ${renderMediaSection(data, attr)}
             </div>
           `;
         }
@@ -539,14 +553,13 @@
           const oshiBonus = escapeHtml(data.oshiBonus ?? 0);
 
           if (size === "md") {
-            // 中表示：最小限のテキスト情報
             return `
               <div class="lh-card-face lh-card-front">
                 <div class="lh-card-head">
                   <span class="lh-card-title">${name}</span>
                   <span class="lh-card-attr-badge">${escapeHtml(attrLabel)}</span>
                 </div>
-                ${renderMediaSection(data, size, attr)}
+                ${renderMediaSection(data, attr)}
                 <div class="lh-card-foot">
                   <div class="lh-card-specs">
                     <span>C:${cost}</span>
@@ -558,36 +571,35 @@
             `;
           }
 
-          // 大表示（lg）：フル表示
           return `
             <div class="lh-card-face lh-card-front">
               <div class="lh-card-head">
                 <span class="lh-card-title">${name}</span>
                 <span class="lh-card-attr-badge">${escapeHtml(attrLabel)}</span>
               </div>
-              ${renderMediaSection(data, size, attr)}
+              ${renderMediaSection(data, attr)}
               <div class="lh-card-foot">
                 <div class="lh-card-specs">
                   <span>コスト ${cost}</span>
                   <span>規模 [${groupSize}]</span>
                   <span>基本推し +${oshiBonus}</span>
                 </div>
-                <div class="lh-card-desc-line">属性：${escapeHtml(attr)}</div>
+                <div class="lh-card-desc-line">属性：${escapeHtml(attrLabel)}</div>
               </div>
             </div>
           `;
         }
 
         if (cardType === "idol") {
-          const subText = data.colorName || data.colorCategory || "";
+          const subText = data.colorName || data.colorCategory || "IDOL";
           if (size === "md") {
             return `
               <div class="lh-card-face lh-card-front">
                 <div class="lh-card-head">
                   <span class="lh-card-title">${name}</span>
-                  ${subText ? `<span class="lh-card-attr-badge">${escapeHtml(subText)}</span>` : ""}
+                  <span class="lh-card-attr-badge">${escapeHtml(subText)}</span>
                 </div>
-                ${renderMediaSection(data, size, attr)}
+                ${renderMediaSection(data, attr)}
               </div>
             `;
           }
@@ -596,11 +608,11 @@
             <div class="lh-card-face lh-card-front">
               <div class="lh-card-head">
                 <span class="lh-card-title">${name}</span>
-                ${subText ? `<span class="lh-card-attr-badge">${escapeHtml(subText)}</span>` : ""}
+                <span class="lh-card-attr-badge">${escapeHtml(subText)}</span>
               </div>
-              ${renderMediaSection(data, size, attr)}
+              ${renderMediaSection(data, attr)}
               <div class="lh-card-foot">
-                <div class="lh-card-desc-line">${subText ? `カラー：${escapeHtml(subText)}` : "アイドルカード"}</div>
+                <div class="lh-card-desc-line">カラー：${escapeHtml(subText)}</div>
               </div>
             </div>
           `;
@@ -632,7 +644,7 @@
               <span class="lh-card-title">${name}</span>
               <span class="lh-card-attr-badge">SKILL</span>
             </div>
-            ${renderMediaSection(data, size, attr)}
+            ${renderMediaSection(data, attr)}
             <div class="lh-card-foot">
               <div class="lh-card-desc-line">${escapeHtml(effectText)}</div>
               ${flavorText ? `<div class="lh-card-flavor">「${escapeHtml(flavorText)}」</div>` : ""}
@@ -642,21 +654,48 @@
       }
 
       /**
-       * カードHTMLを生成するメイン関数
-       * @param {Object} options
-       * @param {"group"|"idol"|"skill"} options.cardType
-       * @param {Object} options.data - カードの静的マスタデータ
-       * @param {"lg"|"md"|"sm"} [options.size="md"]
-       * @param {boolean} [options.isFaceDown=false] - trueなら裏面表示（プログラム側で制御）
-       * @param {string} [options.backImage]
+       * プログラム側から指定キー（stateKey）の表裏状態を設定し、フリップ演出を再生する
+       * @param {string} stateKey
+       * @param {boolean} isFaceDown
+       * @param {Object} [opts]
+       * @param {boolean} [opts.animate=true]
        */
+      function setFaceDownByKey(stateKey, isFaceDown, opts = {}) {
+        if (!stateKey) return;
+        const nextFaceDown = Boolean(isFaceDown);
+        const prevFaceDown = faceDownStateByKey.get(stateKey);
+        faceDownStateByKey.set(stateKey, nextFaceDown);
+
+        const animate = opts.animate !== false && prevFaceDown !== undefined && prevFaceDown !== nextFaceDown;
+        const boxes = document.querySelectorAll(`.lh-card-box[data-state-key="${CSS.escape(stateKey)}"]`);
+        boxes.forEach((box) => {
+          const inner = box.querySelector(".lh-card-inner");
+          if (animate && inner) {
+            inner.classList.remove("is-animating");
+            void inner.offsetWidth;
+            inner.classList.add("is-animating");
+          } else if (inner) {
+            inner.classList.remove("is-animating");
+          }
+          box.classList.toggle("is-face-down", nextFaceDown);
+        });
+      }
+
       function renderCard(options = {}) {
         const cardType = options.cardType || "group";
         const data = options.data || {};
         const size = ["lg", "md", "sm"].includes(options.size) ? options.size : "md";
-        const isFaceDown = Boolean(options.isFaceDown);
+        const stateKey = options.stateKey || null;
+        const isFaceDown = stateKey && faceDownStateByKey.has(stateKey)
+          ? faceDownStateByKey.get(stateKey)
+          : Boolean(options.isFaceDown);
+        if (stateKey && !faceDownStateByKey.has(stateKey)) {
+          faceDownStateByKey.set(stateKey, isFaceDown);
+        }
+
         const attr = cardType === "skill" ? "Skill" : normalizeAttr(data.attr || data.colorCategory || "Cute");
-        const regId = registerCardDefinition(cardType, data, options.backImage);
+        const regId = registerCardDefinition(cardType, data, options.backImage, stateKey);
+        const animateClass = options.animateFlip ? "is-animating" : "";
 
         const clickAttr = (size === "md" || size === "sm")
           ? `onclick="LivehouseCardUI.openModalByRegId('${regId}')"`
@@ -669,9 +708,10 @@
             data-attr="${escapeHtml(attr)}"
             data-size="${escapeHtml(size)}"
             data-reg-id="${escapeHtml(regId)}"
+            ${stateKey ? `data-state-key="${escapeHtml(stateKey)}"` : ""}
             ${clickAttr}
           >
-            <div class="lh-card-inner">
+            <div class="lh-card-inner ${animateClass}">
               ${renderBackFace(options.backImage)}
               ${renderFrontFace(cardType, data, size)}
             </div>
@@ -709,6 +749,7 @@
 
       return {
         renderCard,
+        setFaceDownByKey,
         openModalByRegId,
         closeModal,
         handleBackdropClick
@@ -716,34 +757,21 @@
     })();
 
     // =========================================================================
-    // 単体テスト用デモスクリプト
+    // 単体テスト用デモ（Cute:ピンク / Cool:青 / Passionate:オレンジ / Party:黄色）
     // =========================================================================
-    let demoFaceDown = false;
+    const DEMO_GROUPS = [
+      { id: "g1", name: "ぱすてる☆めもりー", attr: "Cute", cost: 2, size: "小", oshiBonus: 2 },
+      { id: "g2", name: "ノクターン・コード", attr: "Cool", cost: 3, size: "中", oshiBonus: 2 },
+      { id: "g3", name: "バーニング・サイレン", attr: "Passionate", cost: 3, size: "中", oshiBonus: 2 },
+      { id: "g4", name: "ハイパー☆ぶちあげ団", attr: "Party", cost: 2, size: "小", oshiBonus: 2 }
+    ];
 
-    const SAMPLE_GROUP = {
-      id: "grp_1",
-      name: "ぱすてる☆めもりー",
-      attr: "Cute",
-      cost: 2,
-      size: "小",
-      oshiBonus: 2,
-      image_url: "https://emdfbkbebnzlrwkitwzf.supabase.co/storage/v1/object/public/member-images/2_1790934490996.png?auto=format&fit=crop&w=600&q=80"
-    };
-
-    const SAMPLE_IDOL = {
-      id: "idol_1",
-      name: "星野 みに",
-      colorName: "ベビーピンク",
-      image_url: "https://emdfbkbebnzlrwkitwzf.supabase.co/storage/v1/object/public/member-images/8_1790936697656.png?auto=format&fit=crop&w=600&q=80"
-    };
-
-    const SAMPLE_SKILL = {
-      id: "sk_1",
+    const DEMO_IDOL = { id: "i1", name: "星野 みに", colorName: "ベビーピンク" };
+    const DEMO_SKILL = {
+      id: "s1",
       name: "コール＆レスポンス",
-      flavorDesc: "最前の常連と事前に掛け合いを合わせ、会場の熱量を一気に引き上げる定番の煽り構成。",
-      slotAttachDesc: "枠ダイス出目 +1",
-      idolAttachDesc: "推しグループ配置時ボーナス +1",
-      instantDesc: "競りダイス +1"
+      flavorDesc: "会場の熱量を一気に引き上げる定番の煽り構成。",
+      slotAttachDesc: "枠ダイス出目 +1"
     };
 
     function renderDemo() {
@@ -751,26 +779,45 @@
       if (!container) return;
 
       container.innerHTML = `
-        <h3 style="margin: 12px 0 8px;">大表示（lg）・中表示（md）・小表示（sm）— 状態: ${demoFaceDown ? "裏向き" : "表向き"}</h3>
+        <h3 style="margin: 10px 0 8px;">4属性（中表示）— 枠色と右肩バッジの確認</h3>
         <div class="demo-row">
-          ${LivehouseCardUI.renderCard({ cardType: "group", data: SAMPLE_GROUP, size: "lg", isFaceDown: demoFaceDown })}
-          ${LivehouseCardUI.renderCard({ cardType: "group", data: SAMPLE_GROUP, size: "md", isFaceDown: demoFaceDown })}
-          ${LivehouseCardUI.renderCard({ cardType: "group", data: SAMPLE_GROUP, size: "sm", isFaceDown: demoFaceDown })}
+          ${DEMO_GROUPS.map((g, idx) => LivehouseCardUI.renderCard({
+            cardType: "group",
+            data: g,
+            size: "md",
+            stateKey: `demo_grp_${idx}`,
+            isFaceDown: false
+          })).join("")}
         </div>
 
-        <h3 style="margin: 12px 0 8px;">アイドルカード / スキルカード（中・小タップで大表示モーダル）</h3>
+        <h3 style="margin: 10px 0 8px;">4属性（小表示）— 枠色＋右肩バッジ＋名前＋画像</h3>
         <div class="demo-row">
-          ${LivehouseCardUI.renderCard({ cardType: "idol", data: SAMPLE_IDOL, size: "md", isFaceDown: demoFaceDown })}
-          ${LivehouseCardUI.renderCard({ cardType: "idol", data: SAMPLE_IDOL, size: "sm", isFaceDown: demoFaceDown })}
-          ${LivehouseCardUI.renderCard({ cardType: "skill", data: SAMPLE_SKILL, size: "md", isFaceDown: demoFaceDown })}
-          ${LivehouseCardUI.renderCard({ cardType: "skill", data: SAMPLE_SKILL, size: "sm", isFaceDown: demoFaceDown })}
+          ${DEMO_GROUPS.map((g, idx) => LivehouseCardUI.renderCard({
+            cardType: "group",
+            data: g,
+            size: "sm",
+            stateKey: `demo_grp_sm_${idx}`,
+            isFaceDown: false
+          })).join("")}
+        </div>
+
+        <h3 style="margin: 10px 0 8px;">大表示（lg）・アイドル・スキル</h3>
+        <div class="demo-row">
+          ${LivehouseCardUI.renderCard({ cardType: "group", data: DEMO_GROUPS[2], size: "lg", stateKey: "demo_lg_pass", isFaceDown: false })}
+          ${LivehouseCardUI.renderCard({ cardType: "idol", data: DEMO_IDOL, size: "md", stateKey: "demo_idol", isFaceDown: false })}
+          ${LivehouseCardUI.renderCard({ cardType: "skill", data: DEMO_SKILL, size: "md", stateKey: "demo_skill", isFaceDown: false })}
         </div>
       `;
     }
 
-    function demoToggleFaceDown() {
-      demoFaceDown = !demoFaceDown;
-      renderDemo();
+    function demoFlipAll(faceDown) {
+      DEMO_GROUPS.forEach((_, idx) => {
+        LivehouseCardUI.setFaceDownByKey(`demo_grp_${idx}`, faceDown, { animate: true });
+        LivehouseCardUI.setFaceDownByKey(`demo_grp_sm_${idx}`, faceDown, { animate: true });
+      });
+      LivehouseCardUI.setFaceDownByKey("demo_lg_pass", faceDown, { animate: true });
+      LivehouseCardUI.setFaceDownByKey("demo_idol", faceDown, { animate: true });
+      LivehouseCardUI.setFaceDownByKey("demo_skill", faceDown, { animate: true });
     }
 
     renderDemo();
