@@ -339,7 +339,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.14 MASTER SYNC</span>
+      <span class="brand-badge">v4.15 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -2230,7 +2230,7 @@ function finishTimetablePlayer() {
     // =========================================================================
     // 描画（Render）
     // =========================================================================
-    // [MODIFIED] LivehouseCardUI を使ってスキル・グループカードを裏向き配布→表向き反転で描画
+    // [MODIFIED] 初期配布（スキル・グループ）を大カード（lg）で描画し、裏向き配布→表向き反転を行う
     function renderIntroHandScreen() {
       const info = state.introHandConfirm;
       const p = state.players[info.playerIndex];
@@ -2248,7 +2248,7 @@ function finishTimetablePlayer() {
               return LivehouseCardUI.renderCard({
                 cardType: "skill",
                 data: sk,
-                size: "md",
+                size: "lg",
                 stateKey: key,
                 isFaceDown: faceDown
               });
@@ -2272,7 +2272,7 @@ function finishTimetablePlayer() {
               return LivehouseCardUI.renderCard({
                 cardType: "group",
                 data: grp,
-                size: "md",
+                size: "lg",
                 stateKey: key,
                 isFaceDown: faceDown
               });
@@ -2323,6 +2323,7 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
+
 
 
     // [MODIFIED] フェーズ3で state.auctionDuel 進行中は renderAuctionDuel() を描画するよう追加
@@ -2534,8 +2535,11 @@ function finishTimetablePlayer() {
     }
 
 
+    // [MODIFIED] 配布された推し候補を大カード（lg）で描画し、全体スペックを確認しながら選べるようにする
     function renderPhase1() {
       const p = state.players[state.activePlayer];
+      const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+
       return `
         <div class="card">
           <div class="card-header">
@@ -2546,17 +2550,32 @@ function finishTimetablePlayer() {
           </div>
           <p class="muted">配布された候補から3名を選びます。推しグループを配置するとボーナス、ソロ出撃するとコスト0・ワイルド繋ぎになります。</p>
           <div class="grid-cards">
-            ${p.draftIdols.map((idol) => {
+            ${p.draftIdols.map((idol, idx) => {
               const grp = getGroup(idol.groupId);
               const selected = p.selectedDraftIds.includes(idol.id);
               return `
-                <div class="item-card ${selected ? "selected" : ""}">
-                  ${idol.image_url ? `<img class="card-thumb-square" src="${idol.image_url}" alt="${idol.name}" />` : ""}
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                    <strong>${idol.favorite ? "★ " : ""}${idol.name}</strong>
-                    ${renderMemberColorBadge(idol)}
+                <div class="item-card ${selected ? "selected" : ""}" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                  ${canUseCardUi
+                    ? LivehouseCardUI.renderCard({
+                        cardType: "idol",
+                        data: idol,
+                        size: "lg",
+                        stateKey: `p1_draft_${p.id}_${idol.id}_${idx}`,
+                        isFaceDown: false
+                      })
+                    : `
+                      <div>
+                        ${idol.image_url ? `<img class="card-thumb-square" src="${idol.image_url}" alt="${idol.name}" />` : ""}
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                          <strong>${idol.favorite ? "★ " : ""}${idol.name}</strong>
+                          ${renderMemberColorBadge(idol)}
+                        </div>
+                      </div>
+                    `}
+                  <div class="muted" style="font-size:0.8rem; text-align:center;">
+                    所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}
                   </div>
-                  <div class="muted">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
+                  ${selected ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 選択中</span>` : ""}
                   <button onclick="toggleDraftOshi('${idol.id}')">
                     ${selected ? "選択解除" : "推す"}
                   </button>
@@ -2567,6 +2586,7 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
+
 
     function renderPhase2() {
       const p = state.players[state.activePlayer];
@@ -2592,7 +2612,7 @@ function finishTimetablePlayer() {
       `;
     }
 
-    // [MODIFIED] LivehouseCardUI とカード外バッジ・ボタンを分離し、手持ちカード表示を復活させた renderPhase3
+    // [MODIFIED] 競り候補・手札スキルは大カード（lg）、確認用の手持ちグループは中カード（md）で描画
     function renderPhase3() {
       stopAuctionDuelSpinTimer();
 
@@ -2635,7 +2655,7 @@ function finishTimetablePlayer() {
                     ? LivehouseCardUI.renderCard({
                         cardType: "group",
                         data: grp,
-                        size: "md",
+                        size: "lg",
                         stateKey: `p3_pool_${state.auctionIndex}_${grp.id}_${idx}`,
                         isFaceDown: false
                       })
@@ -2657,7 +2677,7 @@ function finishTimetablePlayer() {
             }).join("")}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">手持ちグループカード（${p.ownedGroups.length}枚）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">手持ちグループカード（確認用・${p.ownedGroups.length}枚）</h3>
           <div class="grid-cards" style="margin-bottom:20px;">
             ${p.ownedGroups.length === 0
               ? `<div class="muted" style="font-size:0.85rem;">現在所持しているグループカードはありません。</div>`
@@ -2669,7 +2689,7 @@ function finishTimetablePlayer() {
                         ? LivehouseCardUI.renderCard({
                             cardType: "group",
                             data: grp,
-                            size: "sm",
+                            size: "md",
                             stateKey: `p3_owned_${p.id}_${grp.id}_${idx}`,
                             isFaceDown: false
                           })
@@ -2692,7 +2712,7 @@ function finishTimetablePlayer() {
                     ? LivehouseCardUI.renderCard({
                         cardType: "skill",
                         data: sk,
-                        size: "md",
+                        size: "lg",
                         stateKey: `p3_skill_${p.id}_${sk.instanceId || idx}`,
                         isFaceDown: false
                       })
@@ -2712,6 +2732,7 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
+
 
 
 
@@ -2751,7 +2772,7 @@ function finishTimetablePlayer() {
       `;
     }
 
-    // [MODIFIED] 全枠必須ボタン制御・倍率／スキル説明自動生成表示を反映した renderPhase4
+    // [MODIFIED] フェーズ4：手札・選択対象は大カード（lg）、配置済み枠は中カード（md）で描画し、可変情報・ボタンをカード外に分離
     function renderPhase4() {
       const p = state.players[state.activePlayer];
       const maxSlots = Number(p?.venue?.maxSlots) || 0;
@@ -2764,6 +2785,7 @@ function finishTimetablePlayer() {
       const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
       const preview = evaluateTimetablePreview(p, state.trend);
       const confirmBtnText = state.isSoloMode ? "このタイテでスコア試算する" : "タイテを確定して次へ";
+      const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
 
       return `
         <div class="card">
@@ -2793,7 +2815,7 @@ function finishTimetablePlayer() {
             <div>実質期待値（四捨五入）：<strong>約 ${preview.expectedNet}pt</strong></div>
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${maxSlots}枠 — 全枠必須）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${maxSlots}枠 — 全枠必須・中カード確認）</h3>
           <div class="timetable-list" style="margin-bottom:16px;">
             ${Array.from({ length: maxSlots }).map((_, idx) => {
               const slot = p.timetable[idx];
@@ -2813,16 +2835,26 @@ function finishTimetablePlayer() {
               const sp = preview.slots[idx];
               const nextMatched = preview.pairMatches[idx];
               const slotDesc = slot.attachedSkill ? getSkillDescriptions(slot.attachedSkill) : null;
+              const cardHtml = canUseCardUi
+                ? LivehouseCardUI.renderCard({
+                    cardType: isGroup ? "group" : "idol",
+                    data: isGroup ? slot.group : slot.idol,
+                    size: "md",
+                    stateKey: `p4_slot_${p.id}_${idx}_${isGroup ? slot.group.id : slot.idol.id}`,
+                    isFaceDown: false
+                  })
+                : "";
 
               return `
-                <div class="slot-row">
+                <div class="slot-row" style="align-items:flex-start; gap:12px;">
                   <div class="slot-badge">第${idx + 1}枠</div>
-                  <div>
+                  ${cardHtml ? `<div>${cardHtml}</div>` : ""}
+                  <div style="flex:1; min-width:200px;">
                     <strong>${title}</strong>
                     <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
                     ${!isGroup ? renderMemberColorBadge(slot.idol) : ""}
                     <span class="muted"> ${meta}</span>
-                    <div style="font-size:0.84rem; margin-top:3px;">
+                    <div style="font-size:0.84rem; margin-top:4px;">
                       <span>🎲 ダイス${sp.diceCount}個</span>
                       ${sp.sizeMatch ? ` <span class="ok">(規模一致!)</span>` : ""}
                       ${sp.isLateSlot ? ` <span class="ok">[後半枠×${sp.slotMultiplier.toFixed(2)}]</span>` : (sp.slotMultiplier !== 1 ? ` <span>[倍率×${sp.slotMultiplier.toFixed(2)}]</span>` : "")}
@@ -2832,7 +2864,7 @@ function finishTimetablePlayer() {
                       ${sp.skillFixedBonus ? ` / <span style="color:var(--ok);">⚡ スキル+${sp.skillFixedBonus}</span>` : ""}
                       <span class="muted">（枠期待値 約${sp.expectedSlotScore}pt）</span>
                     </div>
-                    ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.84rem;">⚡ スキル：${slot.attachedSkill.name}（${slotDesc.slotText}）</div>` : ""}
+                    ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.84rem; margin-top:2px;">⚡ スキル：${slot.attachedSkill.name}（${slotDesc.slotText}）</div>` : ""}
                     ${idx < p.timetable.length - 1 ? `
                       <div style="font-size:0.8rem; margin-top:3px;">
                         ${nextMatched
@@ -2859,20 +2891,32 @@ function finishTimetablePlayer() {
               const hasGroupInTimetable = p.timetable.some((s) => s.type === "group" && String(s.group.id) === String(o.idol.groupId));
               const oshiDesc = o.attachedSkill ? getSkillDescriptions(o.attachedSkill) : null;
               return `
-                <div class="item-card">
-                  ${o.idol.image_url ? `<img class="card-thumb-square" src="${o.idol.image_url}" alt="${o.idol.name}" />` : ""}
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                    <strong>${o.idol.name}</strong>
-                    ${renderMemberColorBadge(o.idol)}
-                  </div>
-                  <div class="muted">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
-                  <div style="font-size:0.8rem;">
+                <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                  ${canUseCardUi
+                    ? LivehouseCardUI.renderCard({
+                        cardType: "idol",
+                        data: o.idol,
+                        size: "lg",
+                        stateKey: `p4_oshi_${p.id}_${o.idol.id}_${idx}`,
+                        isFaceDown: false
+                      })
+                    : `
+                      <div>
+                        ${o.idol.image_url ? `<img class="card-thumb-square" src="${o.idol.image_url}" alt="${o.idol.name}" />` : ""}
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                          <strong>${o.idol.name}</strong>
+                          ${renderMemberColorBadge(o.idol)}
+                        </div>
+                      </div>
+                    `}
+                  <div class="muted" style="font-size:0.8rem; text-align:center;">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
+                  <div style="font-size:0.8rem; text-align:center;">
                     ${hasGroupInTimetable
                       ? `<span class="ok">💖 所属グループ配置中（推しボーナス発動！）</span>`
                       : `<span class="muted">未配置（ソロ出撃でワイルド繋ぎ可）</span>`}
                   </div>
-                  ${o.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem;">⚡ ${o.attachedSkill.name}（${oshiDesc.idolText}）</div>` : ""}
-                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
+                  ${o.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem; text-align:center;">⚡ ${o.attachedSkill.name}（${oshiDesc.idolText}）</div>` : ""}
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:2px;">
                     <button ${o.onStage || p.timetable.length >= maxSlots ? "disabled" : ""} onclick="addOshiSoloToTimetable(${idx})">
                       ${o.onStage ? "ソロ出撃中" : "ソロ出撃（コスト0）"}
                     </button>
@@ -2883,7 +2927,7 @@ function finishTimetablePlayer() {
             }).join("")}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（残り ${p.ownedGroups.length}枚 — クリックでタイテに追加）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（残り ${p.ownedGroups.length}枚 — タイテに追加）</h3>
           <div class="grid-cards" style="margin-bottom:16px;">
             ${p.ownedGroups.map((grp, idx) => {
               const isOshi = oshiGroupIds.has(String(grp.id));
@@ -2891,14 +2935,26 @@ function finishTimetablePlayer() {
               const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
               const isExactBudget = grp.cost === remBudget;
               return `
-                <div class="item-card">
-                  ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
-                  <div style="display:flex; justify-content:space-between; gap:6px;">
-                    <strong>${grp.name}</strong>
-                    <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-                  </div>
-                  <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
-                  <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                  ${canUseCardUi
+                    ? LivehouseCardUI.renderCard({
+                        cardType: "group",
+                        data: grp,
+                        size: "lg",
+                        stateKey: `p4_owned_${p.id}_${grp.id}_${idx}`,
+                        isFaceDown: false
+                      })
+                    : `
+                      <div>
+                        ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+                        <div style="display:flex; justify-content:space-between; gap:6px;">
+                          <strong>${grp.name}</strong>
+                          <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                        </div>
+                        <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
+                      </div>
+                    `}
+                  <div style="display:flex; flex-wrap:wrap; gap:4px; justify-content:center;">
                     ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
                     ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
                     ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
@@ -2913,15 +2969,28 @@ function finishTimetablePlayer() {
 
           <h3 class="card-title" style="margin-bottom:8px;">手札スキルカード（選んでから「枠」または「推し」に付与）</h3>
           <div class="grid-cards" style="margin-bottom:16px;">
-            ${p.skills.map((sk) => {
+            ${p.skills.map((sk, idx) => {
               const isSel = p.selectedSkillId === sk.instanceId;
               const skDesc = getSkillDescriptions(sk);
               return `
-                <div class="item-card ${isSel ? "selected" : ""}">
-                  <strong>${sk.name}</strong>
-                  ${sk.flavorDesc ? `<div class="muted" style="font-size:0.78rem; font-style:italic;">${sk.flavorDesc}</div>` : ""}
-                  <div class="muted" style="font-size:0.8rem;">推し付与：${skDesc.idolText}</div>
-                  <div class="muted" style="font-size:0.8rem;">枠付与：${skDesc.slotText}</div>
+                <div class="item-card ${isSel ? "selected" : ""}" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                  ${canUseCardUi
+                    ? LivehouseCardUI.renderCard({
+                        cardType: "skill",
+                        data: sk,
+                        size: "lg",
+                        stateKey: `p4_skill_${p.id}_${sk.instanceId || idx}`,
+                        isFaceDown: false
+                      })
+                    : `
+                      <div>
+                        <strong>${sk.name}</strong>
+                        ${sk.flavorDesc ? `<div class="muted" style="font-size:0.78rem; font-style:italic;">${sk.flavorDesc}</div>` : ""}
+                        <div class="muted" style="font-size:0.8rem;">推し付与：${skDesc.idolText}</div>
+                        <div class="muted" style="font-size:0.8rem;">枠付与：${skDesc.slotText}</div>
+                      </div>
+                    `}
+                  ${isSel ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">⚡ 選択中</span>` : ""}
                   <button class="${isSel ? "active-pill" : ""}" onclick="selectSkillForAttach('${sk.instanceId}')">
                     ${isSel ? "付与先を選択中..." : "このスキルを選ぶ"}
                   </button>
@@ -2943,7 +3012,6 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
-
 
 
     // [MODIFIED] 発表中は大カード（lg）・確定枠は中カード（md）へ縮小・最終画面では枠＝中カード／未使用グループ＆アイドル＝小カード（sm）一覧を表示
