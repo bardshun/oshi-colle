@@ -333,6 +333,50 @@
       font-size: 0.85rem;
     }
     .log-box div { margin-bottom: 4px; }
+
+    .tt-slot-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 10px;
+    }
+    .tt-slot-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .tt-slot-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .tt-slot-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 640px) {
+      .tt-slot-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .tt-slot-body {
+        width: 100%;
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .tt-slot-actions {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
+
   </style>
 </head>
 <body>
@@ -838,55 +882,74 @@
       render();
     }
 
-    // [MODIFIED] 初期スキルカードを裏向きで配布し、直後にプログラム制御で表向きへ反転する
+    // [NEW] 指定キー配列を順番に1枚ずつ表向きへ反転させる（再描画せずにDOM直接フリップ）
+    let introRevealTimers = [];
+
+    function clearIntroRevealTimers() {
+      introRevealTimers.forEach((id) => window.clearTimeout(id));
+      introRevealTimers = [];
+    }
+
+    function flipKeysSequentially(keys, intervalMs = 150, onAllDone = null) {
+      clearIntroRevealTimers();
+      if (!Array.isArray(keys) || keys.length === 0) {
+        if (typeof onAllDone === "function") onAllDone();
+        return;
+      }
+      keys.forEach((key, index) => {
+        const timerId = window.setTimeout(() => {
+          if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
+            LivehouseCardUI.setFaceDownByKey(key, false, { animate: true });
+          }
+          if (index === keys.length - 1 && typeof onAllDone === "function") {
+            onAllDone();
+          }
+        }, index * intervalMs);
+        introRevealTimers.push(timerId);
+      });
+    }
+
     function dealIntroSkills() {
       const info = state.introHandConfirm;
       if (!info || !info.active || info.skillsDealt) return;
       const p = state.players[info.playerIndex];
       info.skillsDealt = true;
       info.skillsRevealed = false;
-      console.log("[dealIntroSkills] スキル一括配布（裏向き開始）:", { player: p.name, count: p.skills.length });
+      console.log("[dealIntroSkills] スキル一括配布（裏向き）:", { player: p.name, count: p.skills.length });
       render();
 
+      const keys = p.skills.map((sk, idx) => `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`);
       window.setTimeout(() => {
-        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
-        state.introHandConfirm.skillsRevealed = true;
-        p.skills.forEach((sk, idx) => {
-          const key = `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`;
-          if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
-            LivehouseCardUI.setFaceDownByKey(key, false, { animate: true });
+        flipKeysSequentially(keys, 150, () => {
+          if (state.introHandConfirm && state.introHandConfirm.active) {
+            state.introHandConfirm.skillsRevealed = true;
           }
         });
-        render();
-      }, 180);
+      }, 80);
     }
 
-
-    // [MODIFIED] 初期グループカードを裏向きで配布し、直後にプログラム制御で表向きへ反転する
     function dealIntroGroups() {
       const info = state.introHandConfirm;
       if (!info || !info.active || !info.skillsDealt || info.groupsDealt) return;
       const p = state.players[info.playerIndex];
       info.groupsDealt = true;
       info.groupsRevealed = false;
-      console.log("[dealIntroGroups] グループ一括配布（裏向き開始）:", { player: p.name, count: p.ownedGroups.length });
+      console.log("[dealIntroGroups] グループ一括配布（裏向き）:", { player: p.name, count: p.ownedGroups.length });
       render();
 
+      const keys = p.ownedGroups.map((grp, idx) => `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`);
       window.setTimeout(() => {
-        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
-        state.introHandConfirm.groupsRevealed = true;
-        p.ownedGroups.forEach((grp, idx) => {
-          const key = `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`;
-          if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
-            LivehouseCardUI.setFaceDownByKey(key, false, { animate: true });
+        flipKeysSequentially(keys, 150, () => {
+          if (state.introHandConfirm && state.introHandConfirm.active) {
+            state.introHandConfirm.groupsRevealed = true;
           }
         });
-        render();
-      }, 180);
+      }, 80);
     }
 
 
     // [MODIFIED] 1枚ずつ配る進行を裏向き配布→プログラム反転に連動させる
+
     function dealNextIntroCard() {
       const info = state.introHandConfirm;
       if (!info || !info.active) return;
@@ -904,23 +967,15 @@
       }
       render();
 
-      window.setTimeout(() => {
-        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
-        info.skillsRevealed = info.skillsDealt;
-        info.groupsRevealed = info.groupsDealt;
-        p.skills.forEach((sk, idx) => {
-          if (idx < info.dealtCount && typeof LivehouseCardUI !== "undefined") {
-            LivehouseCardUI.setFaceDownByKey(`intro_sk_${info.playerIndex}_${sk.instanceId || idx}`, false, { animate: true });
-          }
-        });
-        p.ownedGroups.forEach((grp, idx) => {
-          if (p.skills.length + idx < info.dealtCount && typeof LivehouseCardUI !== "undefined") {
-            LivehouseCardUI.setFaceDownByKey(`intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`, false, { animate: true });
-          }
-        });
-      }, 140);
+      const keys = [];
+      p.skills.forEach((sk, idx) => {
+        if (idx < info.dealtCount) keys.push(`intro_sk_${info.playerIndex}_${sk.instanceId || idx}`);
+      });
+      p.ownedGroups.forEach((grp, idx) => {
+        if (p.skills.length + idx < info.dealtCount) keys.push(`intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`);
+      });
+      window.setTimeout(() => flipKeysSequentially(keys, 140), 60);
     }
-
 
     // [MODIFIED] 一括配布完了後にプログラムから表向きへ反転させる
     function skipIntroDealAnimation() {
@@ -934,27 +989,24 @@
       console.log("[skipIntroDealAnimation] 一括配布完了:", { player: p.name });
       render();
 
+      const keys = [
+        ...p.skills.map((sk, idx) => `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`),
+        ...p.ownedGroups.map((grp, idx) => `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`)
+      ];
       window.setTimeout(() => {
-        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
-        info.skillsRevealed = true;
-        info.groupsRevealed = true;
-        p.skills.forEach((sk, idx) => {
-          if (typeof LivehouseCardUI !== "undefined") {
-            LivehouseCardUI.setFaceDownByKey(`intro_sk_${info.playerIndex}_${sk.instanceId || idx}`, false, { animate: true });
+        flipKeysSequentially(keys, 120, () => {
+          if (state.introHandConfirm && state.introHandConfirm.active) {
+            state.introHandConfirm.skillsRevealed = true;
+            state.introHandConfirm.groupsRevealed = true;
           }
         });
-        p.ownedGroups.forEach((grp, idx) => {
-          if (typeof LivehouseCardUI !== "undefined") {
-            LivehouseCardUI.setFaceDownByKey(`intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`, false, { animate: true });
-          }
-        });
-        render();
-      }, 160);
+      }, 60);
     }
 
 
-    // [MODIFIED] 配布フラグと反転フラグを次プレイヤー用にリセットしつつ既存進行を維持
+
     function finishIntroHandCheck() {
+      clearIntroRevealTimers();
       const info = state.introHandConfirm;
       if (!info || !info.active) return;
 
@@ -984,6 +1036,7 @@
       addLog("全員の初期カード配布が完了！第1回 公開競り（フェーズ3）を開始します。");
       nextPass(0, 3);
     }
+
 
 
 
@@ -2240,7 +2293,7 @@ function finishTimetablePlayer() {
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
 
       const skillsHtml = !info.skillsDealt
-        ? `<div class="muted" style="font-size:0.85rem;">「スキルカードを配る」を押すと${skillCount}枚が裏向きで配られ、表向きに反転します。</div>`
+        ? `<div class="muted" style="font-size:0.85rem;">「スキルカードを配る」を押すと${skillCount}枚が裏向きで配られ、1枚ずつ表向きに反転します。</div>`
         : p.skills.map((sk, idx) => {
             const key = `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`;
             const faceDown = !info.skillsRevealed;
@@ -2264,7 +2317,7 @@ function finishTimetablePlayer() {
           }).join("");
 
       const groupsHtml = !info.groupsDealt
-        ? `<div class="muted" style="font-size:0.85rem;">${info.skillsDealt ? `「グループカードを配る」を押すと${groupCount}枚が裏向きで配られ、表向きに反転します。` : "先にスキルカードを配ってください。"}</div>`
+        ? `<div class="muted" style="font-size:0.85rem;">${info.skillsDealt ? `「グループカードを配る」を押すと${groupCount}枚が裏向きで配られ、1枚ずつ表向きに反転します。` : "先にスキルカードを配ってください。"}</div>`
         : p.ownedGroups.map((grp, idx) => {
             const key = `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`;
             const faceDown = !info.groupsRevealed;
@@ -2323,6 +2376,7 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
+
 
 
 
@@ -2773,6 +2827,7 @@ function finishTimetablePlayer() {
     }
 
     // [MODIFIED] フェーズ4：手札・選択対象は大カード（lg）、配置済み枠は中カード（md）で描画し、可変情報・ボタンをカード外に分離
+    // [MODIFIED] タイムテーブルの余白削減・横/縦画面レイアウト対応・既付与スキル名の明示
     function renderPhase4() {
       const p = state.players[state.activePlayer];
       const maxSlots = Number(p?.venue?.maxSlots) || 0;
@@ -2815,16 +2870,15 @@ function finishTimetablePlayer() {
             <div>実質期待値（四捨五入）：<strong>約 ${preview.expectedNet}pt</strong></div>
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${maxSlots}枠 — 全枠必須・中カード確認）</h3>
-          <div class="timetable-list" style="margin-bottom:16px;">
+          <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${maxSlots}枠 — 全枠必須）</h3>
+          <div class="timetable-list" style="margin-bottom:16px; gap:8px;">
             ${Array.from({ length: maxSlots }).map((_, idx) => {
               const slot = p.timetable[idx];
               if (!slot) {
                 return `
-                  <div class="slot-row">
+                  <div class="slot-row tt-slot-row">
                     <div class="slot-badge">第${idx + 1}枠</div>
                     <div class="muted">（空き枠・配置必須）</div>
-                    <div></div>
                   </div>
                 `;
               }
@@ -2846,38 +2900,47 @@ function finishTimetablePlayer() {
                 : "";
 
               return `
-                <div class="slot-row" style="align-items:flex-start; gap:12px;">
-                  <div class="slot-badge">第${idx + 1}枠</div>
-                  ${cardHtml ? `<div>${cardHtml}</div>` : ""}
-                  <div style="flex:1; min-width:200px;">
-                    <strong>${title}</strong>
-                    <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
-                    ${!isGroup ? renderMemberColorBadge(slot.idol) : ""}
-                    <span class="muted"> ${meta}</span>
-                    <div style="font-size:0.84rem; margin-top:4px;">
-                      <span>🎲 ダイス${sp.diceCount}個</span>
-                      ${sp.sizeMatch ? ` <span class="ok">(規模一致!)</span>` : ""}
-                      ${sp.isLateSlot ? ` <span class="ok">[後半枠×${sp.slotMultiplier.toFixed(2)}]</span>` : (sp.slotMultiplier !== 1 ? ` <span>[倍率×${sp.slotMultiplier.toFixed(2)}]</span>` : "")}
-                      <span> / 規模固定<strong>+${sp.sizeBaseFixed}</strong></span>
-                      ${sp.minGuarantee ? ` / <span class="ok">最低${sp.minGuarantee}保証</span>` : ""}
-                      ${sp.oshiBonus ? ` / <span style="color:var(--accent-2);">💖 推し+${sp.oshiBonus}</span>` : ""}
-                      ${sp.skillFixedBonus ? ` / <span style="color:var(--ok);">⚡ スキル+${sp.skillFixedBonus}</span>` : ""}
-                      <span class="muted">（枠期待値 約${sp.expectedSlotScore}pt）</span>
-                    </div>
-                    ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.84rem; margin-top:2px;">⚡ スキル：${slot.attachedSkill.name}（${slotDesc.slotText}）</div>` : ""}
-                    ${idx < p.timetable.length - 1 ? `
-                      <div style="font-size:0.8rem; margin-top:3px;">
-                        ${nextMatched
-                          ? `<span class="ok">🔗 次枠とトレンド連携成立（+2pt）</span>`
-                          : `<span class="muted">↳ 次枠とのトレンド連携：なし</span>`}
-                      </div>
-                    ` : ""}
+                <div class="slot-row tt-slot-row">
+                  <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+                    <div class="slot-badge">第${idx + 1}枠</div>
+                    ${cardHtml ? `<div>${cardHtml}</div>` : ""}
                   </div>
-                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                    <button ${idx === 0 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx - 1})">↑</button>
-                    <button ${idx === p.timetable.length - 1 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx + 1})">↓</button>
-                    ${p.selectedSkillId ? `<button onclick="attachSkillToSlot(${idx})">スキル付与</button>` : ""}
-                    <button class="danger" onclick="removeSlotItem(${idx})">外す</button>
+                  <div class="tt-slot-body">
+                    <div class="tt-slot-info">
+                      <strong>${title}</strong>
+                      <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
+                      ${!isGroup ? renderMemberColorBadge(slot.idol) : ""}
+                      <span class="muted"> ${meta}</span>
+                      ${slot.attachedSkill ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.45);">付与済：${slot.attachedSkill.name}</span>` : ""}
+                      <div style="font-size:0.84rem; margin-top:3px;">
+                        <span>🎲 ダイス${sp.diceCount}個</span>
+                        ${sp.sizeMatch ? ` <span class="ok">(規模一致!)</span>` : ""}
+                        ${sp.isLateSlot ? ` <span class="ok">[後半枠×${sp.slotMultiplier.toFixed(2)}]</span>` : (sp.slotMultiplier !== 1 ? ` <span>[倍率×${sp.slotMultiplier.toFixed(2)}]</span>` : "")}
+                        <span> / 規模固定<strong>+${sp.sizeBaseFixed}</strong></span>
+                        ${sp.minGuarantee ? ` / <span class="ok">最低${sp.minGuarantee}保証</span>` : ""}
+                        ${sp.oshiBonus ? ` / <span style="color:var(--accent-2);">💖 推し+${sp.oshiBonus}</span>` : ""}
+                        ${sp.skillFixedBonus ? ` / <span style="color:var(--ok);">⚡ スキル+${sp.skillFixedBonus}</span>` : ""}
+                        <span class="muted">（枠期待値 約${sp.expectedSlotScore}pt）</span>
+                      </div>
+                      ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem; margin-top:2px;">⚡ 効果：${slotDesc.slotText}</div>` : ""}
+                      ${idx < p.timetable.length - 1 ? `
+                        <div style="font-size:0.8rem; margin-top:2px;">
+                          ${nextMatched
+                            ? `<span class="ok">🔗 次枠とトレンド連携成立（+2pt）</span>`
+                            : `<span class="muted">↳ 次枠とのトレンド連携：なし</span>`}
+                        </div>
+                      ` : ""}
+                    </div>
+                    <div class="tt-slot-actions">
+                      <button ${idx === 0 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx - 1})">↑</button>
+                      <button ${idx === p.timetable.length - 1 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx + 1})">↓</button>
+                      ${p.selectedSkillId ? `
+                        <button onclick="attachSkillToSlot(${idx})">
+                          ${slot.attachedSkill ? `スキル上書き（${slot.attachedSkill.name}済）` : "スキル付与"}
+                        </button>
+                      ` : ""}
+                      <button class="danger" onclick="removeSlotItem(${idx})">外す</button>
+                    </div>
                   </div>
                 </div>
               `;
@@ -3014,6 +3077,7 @@ function finishTimetablePlayer() {
     }
 
 
+
     // [MODIFIED] 発表中は大カード（lg）・確定枠は中カード（md）へ縮小・最終画面では枠＝中カード／未使用グループ＆アイドル＝小カード（sm）一覧を表示
     function renderPhase5() {
       const rev = state.liveReveal;
@@ -3098,6 +3162,26 @@ function finishTimetablePlayer() {
       }
 
       if (rev && !rev.finishedAll) {
+        // [MODIFIED] renderPhase5 の if (rev && !rev.finishedAll) 冒頭に追加
+        if (rev.awaitingNextRound) {
+          const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
+          return `
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">${headingText} — 次は第${rev.slotRound + 1}枠（全${maxSlots}枠）</h2>
+                <button class="primary" onclick="startNextLiveSlotRound()">
+                  🎤 第${rev.slotRound + 1}枠の発表へ進む →
+                </button>
+              </div>
+              <p class="muted">
+                ${rev.slotRound === 0
+                  ? "ライブ開演の準備が整いました。ボタンを押すと第1枠の発表（裏向き→表向き＋ダイス回転）が始まります。"
+                  : `第${rev.slotRound}枠の発表が終了しました。ボタンを押すと第${rev.slotRound + 1}枠の発表へ進みます。`}
+              </p>
+            </div>
+          `;
+        }
+
         const currentP = state.players[rev.playerIdx];
         const currentSlot = currentP.result.slotDetails[rev.slotRound];
         const spinningDice = currentSlot

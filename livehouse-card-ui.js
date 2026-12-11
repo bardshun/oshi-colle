@@ -31,6 +31,29 @@ const LivehouseCardUI = (() => {
     if (lower === "wild") return "Wild";
     return raw;
   }
+  function getSkillEffectLines(data) {
+    if (typeof window.getSkillDescriptions === "function") {
+      const desc = window.getSkillDescriptions(data);
+      return [
+        `競り：${desc.instantText || "なし"}`,
+        `推し/ソロ：${desc.idolText || "なし"}`,
+        `枠付与：${desc.slotText || "なし"}`
+      ];
+    }
+    if (typeof window.describeSkillEffects === "function") {
+      const desc = window.describeSkillEffects(data);
+      return [
+        `競り：${desc.instantText || "なし"}`,
+        `推し/ソロ：${desc.idolText || "なし"}`,
+        `枠付与：${desc.slotText || "なし"}`
+      ];
+    }
+    return [
+      `競り：${data.instantDesc || "なし"}`,
+      `推し/ソロ：${data.idolAttachDesc || "なし"}`,
+      `枠付与：${data.slotAttachDesc || "なし"}`
+    ];
+  }
 
   function getSkillSummaryText(data) {
     if (typeof window.describeSkillEffects === "function") {
@@ -176,7 +199,7 @@ const LivehouseCardUI = (() => {
     }
 
     // cardType === "skill"
-    const effectText = getSkillSummaryText(data) || "効果設定なし";
+    const effectLines = getSkillEffectLines(data);
     const flavorText = data.flavorDesc || "";
 
     if (size === "md") {
@@ -186,10 +209,10 @@ const LivehouseCardUI = (() => {
             <span class="lh-card-title">${name}</span>
             <span class="lh-card-attr-badge">SKILL</span>
           </div>
-          <div class="lh-card-foot" style="flex:1; justify-content:center;">
-            <div class="lh-card-desc-line" style="white-space:normal; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical;">
-              ${escapeHtml(effectText)}
-            </div>
+          <div class="lh-card-foot" style="flex:1; justify-content:center; gap:2px;">
+            ${effectLines.map((line) => `
+              <div class="lh-card-desc-line" style="white-space:normal; font-size:8.5px; line-height:1.25;">${escapeHtml(line)}</div>
+            `).join("")}
           </div>
         </div>
       `;
@@ -202,9 +225,11 @@ const LivehouseCardUI = (() => {
           <span class="lh-card-attr-badge">SKILL</span>
         </div>
         ${renderMediaSection(data, attr)}
-        <div class="lh-card-foot">
-          <div class="lh-card-desc-line">${escapeHtml(effectText)}</div>
-          ${flavorText ? `<div class="lh-card-flavor">「${escapeHtml(flavorText)}」</div>` : ""}
+        <div class="lh-card-foot" style="gap:3px; padding:6px 8px;">
+          ${effectLines.map((line) => `
+            <div class="lh-card-desc-line" style="font-size:10px; line-height:1.3;">${escapeHtml(line)}</div>
+          `).join("")}
+          ${flavorText ? `<div class="lh-card-flavor" style="font-size:9.5px; margin-top:2px;">「${escapeHtml(flavorText)}」</div>` : ""}
         </div>
       </div>
     `;
@@ -297,6 +322,7 @@ const LivehouseCardUI = (() => {
 
 
   function openModalByRegId(regId) {
+    ensureModalDom();
     const entry = cardRegistry.get(regId);
     if (!entry) return;
     const backdrop = document.getElementById("lhCardModalBackdrop");
@@ -313,6 +339,7 @@ const LivehouseCardUI = (() => {
     backdrop.classList.add("is-open");
   }
 
+
   function closeModal() {
     const backdrop = document.getElementById("lhCardModalBackdrop");
     if (backdrop) backdrop.classList.remove("is-open");
@@ -323,6 +350,15 @@ const LivehouseCardUI = (() => {
       closeModal();
     }
   }
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", ensureModalDom, { once: true });
+    } else {
+      ensureModalDom();
+    }
+  }
+
 
   return {
     renderCard,
