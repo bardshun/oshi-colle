@@ -339,7 +339,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.13 MASTER SYNC</span>
+      <span class="brand-badge">v4.14 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1013,237 +1013,333 @@
       }
     }
 
-// [MODIFIED] 被りグループを即決せず、プレイヤー操作のサイコロ対決（state.auctionDuel）へ渡す
-function resolveAuction() {
-  const byGroup = {};
-  const claimedGroupIds = new Set();
-  const losers = [];
+    // [MODIFIED] 被りグループを即決せず、プレイヤー操作のサイコロ対決（state.auctionDuel）へ渡す
+    function resolveAuction() {
+      const byGroup = {};
+      const claimedGroupIds = new Set();
+      const losers = [];
 
-  state.players.forEach((p) => {
-    const gId = state.auctionPicks[p.id];
-    if (gId !== undefined && gId !== null && gId !== "") {
-      if (!byGroup[gId]) byGroup[gId] = [];
-      byGroup[gId].push(p);
-    } else {
-      losers.push(p);
-    }
-  });
+      state.players.forEach((p) => {
+        const gId = state.auctionPicks[p.id];
+        if (gId !== undefined && gId !== null && gId !== "") {
+          if (!byGroup[gId]) byGroup[gId] = [];
+          byGroup[gId].push(p);
+        } else {
+          losers.push(p);
+        }
+      });
 
-  const duelQueue = [];
+      const duelQueue = [];
 
-  Object.keys(byGroup).forEach((gId) => {
-    const contenders = byGroup[gId];
-    const grp = getGroup(gId);
-    const groupName = grp ? grp.name : String(gId);
+      Object.keys(byGroup).forEach((gId) => {
+        const contenders = byGroup[gId];
+        const grp = getGroup(gId);
+        const groupName = grp ? grp.name : String(gId);
 
-    if (contenders.length === 1) {
-      const winner = contenders[0];
-      if (grp) {
-        winner.ownedGroups.push(grp);
-        claimedGroupIds.add(String(gId));
+        if (contenders.length === 1) {
+          const winner = contenders[0];
+          if (grp) {
+            winner.ownedGroups.push(grp);
+            claimedGroupIds.add(String(gId));
+          }
+          addLog(`【競り】${groupName} は ${winner.name} が単独希望のため獲得！`);
+          return;
+        }
+
+        duelQueue.push({
+          groupId: String(gId),
+          group: grp,
+          groupName,
+          allContenders: contenders,
+          contenders: [...contenders],
+          round: 1,
+          rolls: {},
+          tieMessage: "",
+          winnerId: null
+        });
+      });
+
+      if (duelQueue.length > 0) {
+        state.auctionDuel = {
+          queue: duelQueue,
+          currentIndex: 0,
+          claimedGroupIds: Array.from(claimedGroupIds),
+          losers: losers.map((pl) => pl.id)
+        };
+        state.passScreen = false;
+        const firstDuel = duelQueue[0];
+        addLog(`🎲【競り被り発生】「${firstDuel.groupName}」で ${firstDuel.allContenders.map((c) => c.name).join(" vs ")} のサイコロ対決を開始します！`);
+        render();
+        return;
       }
-      addLog(`【競り】${groupName} は ${winner.name} が単独希望のため獲得！`);
-      return;
+
+      const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
+      state.loserRemainingPool = remainingPool;
+
+      if (losers.length > 0 && remainingPool.length > 0) {
+        state.loserPickQueue = losers.map((pl) => pl.id);
+        state.activePlayer = state.loserPickQueue[0];
+        state.passScreen = !state.isSoloMode;
+        addLog(`競り落選者（${losers.map((l) => l.name).join("、")}）の残りグループ選択へ進みます。`);
+        render();
+      } else {
+        advanceAfterAuctionRound(losers, remainingPool);
+      }
     }
 
-    duelQueue.push({
-      groupId: String(gId),
-      group: grp,
-      groupName,
-      allContenders: contenders,
-      contenders: [...contenders],
-      round: 1,
-      rolls: {},
-      tieMessage: "",
-      winnerId: null
-    });
-  });
+    // [NEW] 競り被りサイコロ対決の回転タイマー管理
+    let auctionDuelSpinTimerId = null;
 
-  if (duelQueue.length > 0) {
-    state.auctionDuel = {
-      queue: duelQueue,
-      currentIndex: 0,
-      claimedGroupIds: Array.from(claimedGroupIds),
-      losers: losers.map((pl) => pl.id)
-    };
-    state.passScreen = false;
-    const firstDuel = duelQueue[0];
-    addLog(`🎲【競り被り発生】「${firstDuel.groupName}」で ${firstDuel.allContenders.map((c) => c.name).join(" vs ")} のサイコロ対決を開始します！`);
-    render();
-    return;
-  }
-
-  const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
-  state.loserRemainingPool = remainingPool;
-
-  if (losers.length > 0 && remainingPool.length > 0) {
-    state.loserPickQueue = losers.map((pl) => pl.id);
-    state.activePlayer = state.loserPickQueue[0];
-    state.passScreen = !state.isSoloMode;
-    addLog(`競り落選者（${losers.map((l) => l.name).join("、")}）の残りグループ選択へ進みます。`);
-    render();
-  } else {
-    advanceAfterAuctionRound(losers, remainingPool);
-  }
-}
-
-// [NEW] 対決中の指定プレイヤーがサイコロを振って出目を確定する
-function rollAuctionDuelPlayer(playerId) {
-  const duelState = state.auctionDuel;
-  if (!duelState) return;
-  const duel = duelState.queue[duelState.currentIndex];
-  if (!duel || duel.winnerId !== null) return;
-
-  const pl = duel.contenders.find((c) => c.id === playerId);
-  if (!pl || duel.rolls[playerId]) return;
-
-  const die = rollDie();
-  const instantBonus = (pl.skills || [])
-    .filter((sk) => sk.usedInstant)
-    .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
-
-  duel.rolls[playerId] = {
-    die,
-    instantBonus,
-    total: die + instantBonus
-  };
-
-  addLog(`🎲 ${pl.name} がサイコロを振り、出目 ${die}${instantBonus ? `（スキル+${instantBonus}）＝合計 ${die + instantBonus}` : ""} を記録！`);
-  render();
-}
-
-// [NEW] 全員のダイスが揃ったら勝者を判定（同点は同点者のみで再ロール、決着したら次へ）
-function resolveCurrentAuctionDuelRound() {
-  const duelState = state.auctionDuel;
-  if (!duelState) return;
-  const duel = duelState.queue[duelState.currentIndex];
-  if (!duel) return;
-
-  const allRolled = duel.contenders.every((c) => Boolean(duel.rolls[c.id]));
-  if (!allRolled) return;
-
-  const entries = duel.contenders.map((c) => ({
-    player: c,
-    ...duel.rolls[c.id]
-  }));
-
-  const maxTotal = Math.max(...entries.map((e) => e.total));
-  const topEntries = entries.filter((e) => e.total === maxTotal);
-
-  if (topEntries.length > 1 && duel.round < 5) {
-    duel.round += 1;
-    duel.contenders = topEntries.map((t) => t.player);
-    duel.rolls = {};
-    duel.tieMessage = `最高値 ${maxTotal} で ${topEntries.map((t) => t.player.name).join("・")} が同点！第${duel.round}ラウンドで再対決してください。`;
-    addLog(`🔁「${duel.groupName}」は ${topEntries.map((t) => t.player.name).join("・")} が同点（${maxTotal}）のため再対決！`);
-    render();
-    return;
-  }
-
-  const winner = topEntries[0].player;
-  duel.winnerId = winner.id;
-  duel.tieMessage = "";
-
-  if (duel.group) {
-    winner.ownedGroups.push(duel.group);
-    if (!duelState.claimedGroupIds.includes(String(duel.groupId))) {
-      duelState.claimedGroupIds.push(String(duel.groupId));
+    function stopAuctionDuelSpinTimer() {
+      if (auctionDuelSpinTimerId !== null) {
+        window.clearInterval(auctionDuelSpinTimerId);
+        auctionDuelSpinTimerId = null;
+      }
     }
-  }
 
-  // 勝者以外の希望者を落選リストへ追加
-  duel.allContenders.forEach((c) => {
-    if (c.id !== winner.id && !duelState.losers.includes(c.id)) {
-      duelState.losers.push(c.id);
+    function ensureAuctionDuelSpinning(duel) {
+      if (!duel || duel.winnerId !== null) {
+        stopAuctionDuelSpinTimer();
+        return;
+      }
+      if (!duel.spinFaces) {
+        duel.spinFaces = {};
+      }
+      const hasActiveSpinner = duel.contenders.some((c) => !duel.rolls?.[c.id]);
+      if (!hasActiveSpinner) {
+        stopAuctionDuelSpinTimer();
+        return;
+      }
+      if (auctionDuelSpinTimerId !== null) return;
+
+      auctionDuelSpinTimerId = window.setInterval(() => {
+        const currentDuelState = state.auctionDuel;
+        const currentDuel = currentDuelState?.queue?.[currentDuelState.currentIndex];
+        if (!currentDuel || currentDuel.winnerId !== null) {
+          stopAuctionDuelSpinTimer();
+          return;
+        }
+        let anyUpdated = false;
+        currentDuel.contenders.forEach((c) => {
+          if (!currentDuel.rolls?.[c.id]) {
+            const nextFace = rollDie();
+            currentDuel.spinFaces[c.id] = nextFace;
+            const faceEl = document.querySelector(`[data-duel-spin-face="${c.id}"]`);
+            if (faceEl) {
+              faceEl.textContent = String(nextFace);
+              anyUpdated = true;
+            }
+          }
+        });
+        if (!anyUpdated && document.querySelector("[data-duel-spin-face]")) {
+          stopAuctionDuelSpinTimer();
+        }
+      }, 80);
     }
-  });
 
-  addLog(`🏆【対決勝利】${winner.name} が「${duel.groupName}」を獲得！`);
 
-  // 次の被りグループがあれば進み、なければ落選者フォローまたは次ラウンドへ
-  if (duelState.currentIndex + 1 < duelState.queue.length) {
-    duelState.currentIndex += 1;
-    const nextDuel = duelState.queue[duelState.currentIndex];
-    addLog(`🎲 続いて「${nextDuel.groupName}」のサイコロ対決（${nextDuel.allContenders.map((c) => c.name).join(" vs ")}）を開始します！`);
-    render();
-    return;
-  }
+    // [MODIFIED] 回転中のサイコロをプレイヤー操作で停止し、出目＋即時スキル補正を確定する
+    function rollAuctionDuelPlayer(playerId) {
+      const duelState = state.auctionDuel;
+      if (!duelState) return;
+      const duel = duelState.queue[duelState.currentIndex];
+      if (!duel || duel.winnerId !== null) return;
 
-  const claimedSet = new Set(duelState.claimedGroupIds.map(String));
-  const losers = duelState.losers
-    .map((id) => state.players.find((pl) => pl.id === id))
-    .filter(Boolean);
-  const remainingPool = state.auctionPool.filter((g) => !claimedSet.has(String(g.id)));
+      const pl = duel.contenders.find((c) => c.id === playerId);
+      if (!pl || duel.rolls?.[playerId]) return;
 
-  state.auctionDuel = null;
-  state.loserRemainingPool = remainingPool;
+      const spunFace = duel.spinFaces?.[playerId];
+      const die = (spunFace >= 1 && spunFace <= 6) ? spunFace : rollDie();
+      const instantBonus = (pl.skills || [])
+        .filter((sk) => sk.usedInstant)
+        .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
 
-  if (losers.length > 0 && remainingPool.length > 0) {
-    state.loserPickQueue = losers.map((pl) => pl.id);
-    state.activePlayer = state.loserPickQueue[0];
-    state.passScreen = !state.isSoloMode;
-    addLog(`競り落選者（${losers.map((l) => l.name).join("、")}）の残りグループ選択へ進みます。`);
-    render();
-  } else {
-    advanceAfterAuctionRound(losers, remainingPool);
-  }
-}
-// [NEW] 競り被り時のサイコロ対決画面を描画する
-function renderAuctionDuel() {
-  const duelState = state.auctionDuel;
-  if (!duelState) return renderPhase3();
-  const duel = duelState.queue[duelState.currentIndex];
-  if (!duel) return renderPhase3();
+      if (!duel.rolls) duel.rolls = {};
+      duel.rolls[playerId] = {
+        die,
+        instantBonus,
+        total: die + instantBonus
+      };
 
-  const allRolled = duel.contenders.every((c) => Boolean(duel.rolls[c.id]));
+      if (duel.contenders.every((c) => Boolean(duel.rolls[c.id]))) {
+        stopAuctionDuelSpinTimer();
+      }
 
-  return `
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">🎲 競り被りサイコロ対決（${duelState.currentIndex + 1} / ${duelState.queue.length} 件目・第${duel.round}戦）</h2>
-        <span class="pill">対象：${duel.groupName}</span>
-      </div>
+      addLog(`🎲 ${pl.name} がサイコロを止め、出目 ${die}${instantBonus ? `（スキル+${instantBonus}）＝合計 ${die + instantBonus}` : ""} を確定！`);
+      render();
+    }
 
-      <p class="muted" style="margin-top:0;">
-        「<strong>${duel.groupName}</strong>」に希望が被りました！対決メンバーはそれぞれ「サイコロを振る」を押して出目を確定してください。
-      </p>
 
-      ${duel.tieMessage ? `
-        <div class="status-strip" style="margin-bottom:12px; background:rgba(255,193,7,0.12);">
-          <div class="warn"><strong>🔁 ${duel.tieMessage}</strong></div>
-        </div>
-      ` : ""}
+    // [MODIFIED] 全員のダイス確定後に勝敗判定（同点は回転再スタートで再対決、決着したら次へ）
+    function resolveCurrentAuctionDuelRound() {
+      const duelState = state.auctionDuel;
+      if (!duelState) return;
+      const duel = duelState.queue[duelState.currentIndex];
+      if (!duel) return;
 
-      <div class="grid-cards" style="margin-bottom:16px;">
-        ${duel.contenders.map((c) => {
-          const r = duel.rolls[c.id];
-          return `
-            <div class="item-card ${r ? "selected" : ""}">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
-                <strong>${c.name}</strong>
-                <span class="tag">${r ? "出目確定" : "未ロール"}</span>
-              </div>
-              <div style="font-size:1.1rem; margin:6px 0;">
-                ${r
-                  ? `🎲 出目 <strong>${r.die}</strong>${r.instantBonus ? ` ＋ スキル <strong>+${r.instantBonus}</strong>` : ""} ＝ <strong>${r.total}</strong>`
-                  : `<span class="muted">サイコロ未振り</span>`}
-              </div>
-              <button class="primary" ${r ? "disabled" : ""} onclick="rollAuctionDuelPlayer(${c.id})">
-                ${r ? "ロール済み" : `🎲 ${c.name} がサイコロを振る`}
-              </button>
+      const allRolled = duel.contenders.every((c) => Boolean(duel.rolls?.[c.id]));
+      if (!allRolled) return;
+
+      stopAuctionDuelSpinTimer();
+
+      const entries = duel.contenders.map((c) => ({
+        player: c,
+        ...duel.rolls[c.id]
+      }));
+
+      const maxTotal = Math.max(...entries.map((e) => e.total));
+      const topEntries = entries.filter((e) => e.total === maxTotal);
+
+      if (topEntries.length > 1 && duel.round < 5) {
+        duel.round += 1;
+        duel.contenders = topEntries.map((t) => t.player);
+        duel.rolls = {};
+        duel.spinFaces = {};
+        duel.contenders.forEach((c) => {
+          duel.spinFaces[c.id] = rollDie();
+        });
+        duel.tieMessage = `最高値 ${maxTotal} で ${topEntries.map((t) => t.player.name).join("・")} が同点！第${duel.round}ラウンドでサイコロを止めて再対決してください。`;
+        addLog(`🔁「${duel.groupName}」は ${topEntries.map((t) => t.player.name).join("・")} が同点（${maxTotal}）のため再対決！`);
+        render();
+        return;
+      }
+
+      const winner = topEntries[0].player;
+      duel.winnerId = winner.id;
+      duel.tieMessage = "";
+
+      if (duel.group) {
+        winner.ownedGroups.push(duel.group);
+        if (!duelState.claimedGroupIds.includes(String(duel.groupId))) {
+          duelState.claimedGroupIds.push(String(duel.groupId));
+        }
+      }
+
+      duel.allContenders.forEach((c) => {
+        if (c.id !== winner.id && !duelState.losers.includes(c.id)) {
+          duelState.losers.push(c.id);
+        }
+      });
+
+      addLog(`🏆【対決勝利】${winner.name} が「${duel.groupName}」を獲得！`);
+
+      if (duelState.currentIndex + 1 < duelState.queue.length) {
+        duelState.currentIndex += 1;
+        const nextDuel = duelState.queue[duelState.currentIndex];
+        nextDuel.rolls = {};
+        nextDuel.spinFaces = {};
+        nextDuel.contenders.forEach((c) => {
+          nextDuel.spinFaces[c.id] = rollDie();
+        });
+        addLog(`🎲 続いて「${nextDuel.groupName}」のサイコロ対決（${nextDuel.allContenders.map((c) => c.name).join(" vs ")}）を開始します！`);
+        render();
+        return;
+      }
+
+      const claimedSet = new Set(duelState.claimedGroupIds.map(String));
+      const losers = duelState.losers
+        .map((id) => state.players.find((pl) => pl.id === id))
+        .filter(Boolean);
+      const remainingPool = state.auctionPool.filter((g) => !claimedSet.has(String(g.id)));
+
+      state.auctionDuel = null;
+      state.loserRemainingPool = remainingPool;
+
+      if (losers.length > 0 && remainingPool.length > 0) {
+        state.loserPickQueue = losers.map((pl) => pl.id);
+        state.activePlayer = state.loserPickQueue[0];
+        state.passScreen = !state.isSoloMode;
+        addLog(`競り落選者（${losers.map((l) => l.name).join("、")}）の残りグループ選択へ進みます。`);
+        render();
+      } else {
+        advanceAfterAuctionRound(losers, remainingPool);
+      }
+    }
+
+    // [MODIFIED] 回転するサイコロ表示と対象グループカード（LivehouseCardUI）を組み込んだ対決画面
+    function renderAuctionDuel() {
+      const duelState = state.auctionDuel;
+      if (!duelState) {
+        stopAuctionDuelSpinTimer();
+        return renderPhase3();
+      }
+      const duel = duelState.queue[duelState.currentIndex];
+      if (!duel) {
+        stopAuctionDuelSpinTimer();
+        return renderPhase3();
+      }
+
+      if (!duel.spinFaces) duel.spinFaces = {};
+      duel.contenders.forEach((c) => {
+        if (!duel.spinFaces[c.id]) duel.spinFaces[c.id] = rollDie();
+      });
+
+      const allRolled = duel.contenders.every((c) => Boolean(duel.rolls?.[c.id]));
+      const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+
+      window.setTimeout(() => ensureAuctionDuelSpinning(duel), 0);
+
+      return `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🎲 競り被りサイコロ対決（${duelState.currentIndex + 1} / ${duelState.queue.length} 件目・第${duel.round}戦）</h2>
+            <span class="pill">対象：${duel.groupName}</span>
+          </div>
+
+          <p class="muted" style="margin-top:0;">
+            「<strong>${duel.groupName}</strong>」に希望が被りました！回転しているサイコロを各自ボタンで止めて出目を確定してください。
+          </p>
+
+          ${duel.group && canUseCardUi ? `
+            <div style="display:flex; justify-content:center; margin-bottom:16px;">
+              ${LivehouseCardUI.renderCard({
+                cardType: "group",
+                data: duel.group,
+                size: "md",
+                stateKey: `duel_grp_${duel.groupId}_r${duel.round}`,
+                isFaceDown: false
+              })}
             </div>
-          `;
-        }).join("")}
-      </div>
+          ` : ""}
 
-      <div style="display:flex; justify-content:flex-end;">
-        <button class="primary" ${!allRolled ? "disabled" : ""} onclick="resolveCurrentAuctionDuelRound()">
-          ${allRolled ? "出目を確定して勝敗を決める" : "全員のサイコロを振ってください"}
-        </button>
-      </div>
-    </div>
-  `;
-}
+          ${duel.tieMessage ? `
+            <div class="status-strip" style="margin-bottom:12px; background:rgba(255,193,7,0.12);">
+              <div class="warn"><strong>🔁 ${duel.tieMessage}</strong></div>
+            </div>
+          ` : ""}
+
+          <div class="grid-cards" style="margin-bottom:16px;">
+            ${duel.contenders.map((c) => {
+              const r = duel.rolls?.[c.id];
+              const spinningVal = duel.spinFaces[c.id] || 1;
+              return `
+                <div class="item-card ${r ? "selected" : ""}">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>${c.name}</strong>
+                    <span class="tag">${r ? "出目確定" : "回転中..."}</span>
+                  </div>
+                  <div style="font-size:1.15rem; margin:8px 0;">
+                    ${r
+                      ? `🎲 確定出目 <strong>${r.die}</strong>${r.instantBonus ? ` ＋ スキル <strong>+${r.instantBonus}</strong>` : ""} ＝ <strong>${r.total}</strong>`
+                      : `🎲 回転中：<strong data-duel-spin-face="${c.id}">${spinningVal}</strong>`}
+                  </div>
+                  <button class="primary" ${r ? "disabled" : ""} onclick="rollAuctionDuelPlayer(${c.id})">
+                    ${r ? "停止・確定済み" : `⏹ ${c.name} のサイコロを止める`}
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          <div style="display:flex; justify-content:flex-end;">
+            <button class="primary" ${!allRolled ? "disabled" : ""} onclick="resolveCurrentAuctionDuelRound()">
+              ${allRolled ? "出目を確定して勝敗を決める" : "全員のサイコロを止めてください"}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
 
 
     function pickLoserFallbackGroup(groupId) {
@@ -1667,6 +1763,32 @@ function finishTimetablePlayer() {
     // =========================================================================
     // フェーズ5：ライブ開演
     // =========================================================================
+
+    // [NEW] 現在の枠カードをプログラム制御で表向きへ反転し、ダイス回転を開始する
+    function revealCurrentSlotAndStartDice() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.finishedAll || rev.penaltyStage !== "none") return;
+
+      const currentP = state.players[rev.playerIdx];
+      const currentSlot = currentP?.result?.slotDetails?.[rev.slotRound];
+      if (!currentSlot) {
+        rev.isSpinning = false;
+        return;
+      }
+
+      const slotKey = `p5_active_slot_${rev.slotRound}_${currentP.id}`;
+      rev.isSpinning = true;
+      rev.spinFaces = Array.from({ length: currentSlot.diceCount || 1 }, () => rollDie());
+
+      if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
+        window.setTimeout(() => {
+          LivehouseCardUI.setFaceDownByKey(slotKey, false, { animate: true });
+        }, 30);
+      }
+      startDiceSpinTicker();
+    }
+
+    // [MODIFIED] ライブ枠ダイスおよびペナルティダイスの回転更新
     function startDiceSpinTicker() {
       stopDiceSpinTicker();
       state.diceSpinTimer = setInterval(() => {
@@ -1701,6 +1823,7 @@ function finishTimetablePlayer() {
         }
       }, 90);
     }
+
 
     // [MODIFIED] 現在のプレイヤーのペナルティダイスを停止・確定する
     function stopPenaltyDice() {
@@ -1791,7 +1914,7 @@ function finishTimetablePlayer() {
       render();
     }
 
-    // [MODIFIED] 全枠確定後、先頭プレイヤー（index 0）から一人ずつペナルティダイスを回す
+    // [MODIFIED] 次プレイヤー・次枠へ進む際に裏向き→表向き反転と同時にダイス回転を開始
     function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll) return;
@@ -1814,8 +1937,11 @@ function finishTimetablePlayer() {
           nextPlayer: nextP.name,
           hasSlot: Boolean(nextSlot)
         });
-        if (rev.autoMode) scheduleAutoAdvance();
         render();
+        if (nextSlot) {
+          revealCurrentSlotAndStartDice();
+        }
+        if (rev.autoMode) scheduleAutoAdvance();
         return;
       }
 
@@ -1828,8 +1954,11 @@ function finishTimetablePlayer() {
         rev.spinFaces = Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie());
         addLog(`第${rev.slotRound + 1}枠のサイコロ公開へ進みます。`);
         console.log("[advanceLiveRevealStep] 次の枠へ進行:", { nextSlotRound: rev.slotRound + 1 });
-        if (rev.autoMode) scheduleAutoAdvance();
         render();
+        if (firstSlot) {
+          revealCurrentSlotAndStartDice();
+        }
+        if (rev.autoMode) scheduleAutoAdvance();
         return;
       }
 
@@ -1845,6 +1974,7 @@ function finishTimetablePlayer() {
       console.log("[advanceLiveRevealStep] ペナルティダイス回転開始（一人ずつ）");
       render();
     }
+
 
     // [NEW] 途中から自動送りモードに切り替える
     function enableLiveAutoMode() {
@@ -1880,218 +2010,221 @@ function finishTimetablePlayer() {
     }
 
     
-// [MODIFIED] 後半枠倍率・テーマ倍率・スキル効果を小数を保持したまま計算し、最終スコアを四捨五入
-function runLivePerformance() {
-  stopDiceSpinTicker();
+    // [MODIFIED] 後半枠倍率・テーマ倍率・スキル効果を小数を保持したまま計算し、最終スコアを四捨五入（カード参照も保持）
+    function runLivePerformance() {
+      stopDiceSpinTicker();
 
-  const trendMultiplier = Number(state.trend?.multiplier) > 0 ? Number(state.trend.multiplier) : 1;
+      const trendMultiplier = Number(state.trend?.multiplier) > 0 ? Number(state.trend.multiplier) : 1;
 
-  for (const p of state.players) {
-    const maxSlots = Number(p?.venue?.maxSlots) || p.timetable.length || 1;
-    const lateStartIdx = Math.floor(maxSlots / 2);
+      for (const p of state.players) {
+        const maxSlots = Number(p?.venue?.maxSlots) || p.timetable.length || 1;
+        const lateStartIdx = Math.floor(maxSlots / 2);
 
-    let exactSlotSum = 0;
-    let rawPoints = 0;
-    const slotDetails = [];
+        let exactSlotSum = 0;
+        let rawPoints = 0;
+        const slotDetails = [];
 
-    p.timetable.forEach((slot, idx) => {
-      const isGroup = slot.type === "group";
-      const isSolo = slot.type === "solo";
-      const isLateSlot = idx >= lateStartIdx;
-      const isLastSlot = idx === maxSlots - 1;
+        p.timetable.forEach((slot, idx) => {
+          const isGroup = slot.type === "group";
+          const isSolo = slot.type === "solo";
+          const isLateSlot = idx >= lateStartIdx;
+          const isLastSlot = idx === maxSlots - 1;
 
-      const groupSize = isGroup ? slot.group.size : null;
-      const sizeMatch = isGroup && groupSize === p.venue.size;
+          const groupSize = isGroup ? slot.group.size : null;
+          const sizeMatch = isGroup && groupSize === p.venue.size;
 
-      const slotSk = slot.attachedSkill;
-      const slotFx = slotSk?.effects || {};
-      const oshiEntry = isSolo
-        ? slot.oshiRef
-        : isGroup
-          ? p.oshis.find((o) => String(o.idol.groupId) === String(slot.group.id))
-          : null;
-      const oshiSk = oshiEntry?.attachedSkill;
-      const oshiFx = oshiSk?.effects || {};
+          const slotSk = slot.attachedSkill;
+          const slotFx = slotSk?.effects || {};
+          const oshiEntry = isSolo
+            ? slot.oshiRef
+            : isGroup
+              ? p.oshis.find((o) => String(o.idol.groupId) === String(slot.group.id))
+              : null;
+          const oshiSk = oshiEntry?.attachedSkill;
+          const oshiFx = oshiSk?.effects || {};
 
-      let diceCount = isGroup ? getDiceCountByDistance(groupSize, p.venue.size) : 2;
-      if (isGroup && !sizeMatch && Number(oshiFx.idolGroupMinDice)) {
-        diceCount = Math.max(diceCount, Number(oshiFx.idolGroupMinDice));
-      }
-      if (!sizeMatch && Number(slotFx.slotForceDice)) {
-        diceCount = Number(slotFx.slotForceDice);
-      }
-      if (isSolo && Number(oshiFx.idolSoloForceDice)) {
-        diceCount = Number(oshiFx.idolSoloForceDice);
-      }
-      diceCount = Math.max(1, diceCount);
+          let diceCount = isGroup ? getDiceCountByDistance(groupSize, p.venue.size) : 2;
+          if (isGroup && !sizeMatch && Number(oshiFx.idolGroupMinDice)) {
+            diceCount = Math.max(diceCount, Number(oshiFx.idolGroupMinDice));
+          }
+          if (!sizeMatch && Number(slotFx.slotForceDice)) {
+            diceCount = Number(slotFx.slotForceDice);
+          }
+          if (isSolo && Number(oshiFx.idolSoloForceDice)) {
+            diceCount = Number(oshiFx.idolSoloForceDice);
+          }
+          diceCount = Math.max(1, diceCount);
 
-      const rolls = Array.from({ length: diceCount }, () => rollDie());
-      let bestDie = Math.max(...rolls);
+          const rolls = Array.from({ length: diceCount }, () => rollDie());
+          let bestDie = Math.max(...rolls);
 
-      if (slotSk?.id === "sk_2" && bestDie < 3) bestDie = 3;
-      if (isSolo && oshiSk?.id === "sk_4" && bestDie < 3) bestDie = 3;
-      if (Number(slotFx.slotMinDie) && bestDie < Number(slotFx.slotMinDie)) {
-        bestDie = Number(slotFx.slotMinDie);
-      }
-      if (isSolo && Number(oshiFx.idolSoloMinDie) && bestDie < Number(oshiFx.idolSoloMinDie)) {
-        bestDie = Number(oshiFx.idolSoloMinDie);
-      }
+          if (slotSk?.id === "sk_2" && bestDie < 3) bestDie = 3;
+          if (isSolo && oshiSk?.id === "sk_4" && bestDie < 3) bestDie = 3;
+          if (Number(slotFx.slotMinDie) && bestDie < Number(slotFx.slotMinDie)) {
+            bestDie = Number(slotFx.slotMinDie);
+          }
+          if (isSolo && Number(oshiFx.idolSoloMinDie) && bestDie < Number(oshiFx.idolSoloMinDie)) {
+            bestDie = Number(oshiFx.idolSoloMinDie);
+          }
 
-      let sizeBaseFixed = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
-      if (isSolo && Number.isFinite(Number(oshiFx.idolSoloOverrideFixed))) {
-        sizeBaseFixed = Number(oshiFx.idolSoloOverrideFixed);
-      }
+          let sizeBaseFixed = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
+          if (isSolo && Number.isFinite(Number(oshiFx.idolSoloOverrideFixed))) {
+            sizeBaseFixed = Number(oshiFx.idolSoloOverrideFixed);
+          }
 
-      let skillFixedBonus = 0;
-      if (slotSk?.id === "sk_1" || slotSk?.id === "sk_4") skillFixedBonus += 1;
-      if (slotSk?.id === "sk_3") skillFixedBonus += 2;
-      if (isSolo && oshiSk?.id === "sk_2") skillFixedBonus += 1;
-      if (Number(slotFx.slotFixedBonus)) skillFixedBonus += Number(slotFx.slotFixedBonus);
-      if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillFixedBonus += Number(oshiFx.idolSoloFixedBonus);
-      if (isSolo && Number(oshiFx.idolSoloDieBonus)) bestDie += Number(oshiFx.idolSoloDieBonus);
-      if (Number(slotFx.slotDieBonus)) bestDie += Number(slotFx.slotDieBonus);
+          let skillFixedBonus = 0;
+          if (slotSk?.id === "sk_1" || slotSk?.id === "sk_4") skillFixedBonus += 1;
+          if (slotSk?.id === "sk_3") skillFixedBonus += 2;
+          if (isSolo && oshiSk?.id === "sk_2") skillFixedBonus += 1;
+          if (Number(slotFx.slotFixedBonus)) skillFixedBonus += Number(slotFx.slotFixedBonus);
+          if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillFixedBonus += Number(oshiFx.idolSoloFixedBonus);
+          if (isSolo && Number(oshiFx.idolSoloDieBonus)) bestDie += Number(oshiFx.idolSoloDieBonus);
+          if (Number(slotFx.slotDieBonus)) bestDie += Number(slotFx.slotDieBonus);
 
-      let oshiGroupBonus = 0;
-      if (isGroup && p.oshis.some((o) => !o.onStage && String(o.idol.groupId) === String(slot.group.id))) {
-        oshiGroupBonus = Number(slot.group.oshiBonus) || 2;
-        if (oshiSk?.id === "sk_1") oshiGroupBonus += 1;
-        if (oshiSk?.id === "sk_3") oshiGroupBonus += 2;
-        if (Number(oshiFx.idolGroupBonus)) oshiGroupBonus += Number(oshiFx.idolGroupBonus);
-      }
+          let oshiGroupBonus = 0;
+          if (isGroup && p.oshis.some((o) => !o.onStage && String(o.idol.groupId) === String(slot.group.id))) {
+            oshiGroupBonus = Number(slot.group.oshiBonus) || 2;
+            if (oshiSk?.id === "sk_1") oshiGroupBonus += 1;
+            if (oshiSk?.id === "sk_3") oshiGroupBonus += 2;
+            if (Number(oshiFx.idolGroupBonus)) oshiGroupBonus += Number(oshiFx.idolGroupBonus);
+          }
 
-      let slotMultiplier = 1;
-      if (isLateSlot) {
-        slotMultiplier += 0.1;
-        if (Number(slotFx.slotLateExtraMult)) {
-          slotMultiplier += Number(slotFx.slotLateExtraMult);
+          let slotMultiplier = 1;
+          if (isLateSlot) {
+            slotMultiplier += 0.1;
+            if (Number(slotFx.slotLateExtraMult)) {
+              slotMultiplier += Number(slotFx.slotLateExtraMult);
+            }
+          }
+          if (Number(slotFx.slotMultBonus)) {
+            slotMultiplier += Number(slotFx.slotMultBonus);
+          }
+          if (isSolo && Number(oshiFx.idolSoloMultBonus)) {
+            slotMultiplier += Number(oshiFx.idolSoloMultBonus);
+          }
+          if (isLastSlot && Number(oshiFx.idolGroupLastSlotMult)) {
+            slotMultiplier += Number(oshiFx.idolGroupLastSlotMult);
+          }
+          slotMultiplier = Math.max(0.1, slotMultiplier);
+
+          let attr = isGroup ? slot.group.attr : "Wild";
+          if (slotFx.slotOverrideAttr) attr = slotFx.slotOverrideAttr;
+          else if (isGroup && oshiFx.idolGroupOverrideAttr) attr = oshiFx.idolGroupOverrideAttr;
+
+          const addBonus = sizeBaseFixed + skillFixedBonus + oshiGroupBonus;
+          const baseSlotScore = bestDie + addBonus;
+          const exactSlotScore = baseSlotScore * slotMultiplier;
+          const slotScore = Number(exactSlotScore.toFixed(1));
+
+          exactSlotSum += exactSlotScore;
+          rawPoints += slotScore;
+
+          slotDetails.push({
+            slotNo: idx + 1,
+            slotType: slot.type,
+            groupData: isGroup ? slot.group : null,
+            idolData: !isGroup ? slot.idol : null,
+            label: isGroup ? slot.group.name : `${slot.idol.name}（ソロ）`,
+            attr,
+            colorCategory: !isGroup ? slot.idol.colorCategory : "",
+            isLateSlot,
+            slotMultiplier,
+            diceCount,
+            sizeMatch,
+            rolls,
+            bestDie,
+            sizeBaseFixed,
+            skillFixedBonus,
+            oshiGroupBonus,
+            addBonus,
+            exactSlotScore,
+            slotScore
+          });
+        });
+
+        let rawTrendBonus = 0;
+        const attrs = slotDetails.map((s) => s.attr);
+        if (state.trend.id === "tr_1" || state.trend.id === "tr_2") {
+          for (let i = 0; i < attrs.length - 1; i++) {
+            if (isTrendPairMatch(state.trend.id, attrs[i], attrs[i + 1])) {
+              rawTrendBonus += 2;
+            }
+          }
+        } else if (state.trend.id === "tr_3") {
+          const uniqueReal = new Set(attrs.filter((a) => a !== "Wild"));
+          if (uniqueReal.size >= 4) rawTrendBonus = 6;
+          else if (uniqueReal.size >= 3) rawTrendBonus = 3;
         }
-      }
-      if (Number(slotFx.slotMultBonus)) {
-        slotMultiplier += Number(slotFx.slotMultBonus);
-      }
-      if (isSolo && Number(oshiFx.idolSoloMultBonus)) {
-        slotMultiplier += Number(oshiFx.idolSoloMultBonus);
-      }
-      if (isLastSlot && Number(oshiFx.idolGroupLastSlotMult)) {
-        slotMultiplier += Number(oshiFx.idolGroupLastSlotMult);
-      }
-      slotMultiplier = Math.max(0.1, slotMultiplier);
 
-      let attr = isGroup ? slot.group.attr : "Wild";
-      if (slotFx.slotOverrideAttr) attr = slotFx.slotOverrideAttr;
-      else if (isGroup && oshiFx.idolGroupOverrideAttr) attr = oshiFx.idolGroupOverrideAttr;
+        const exactTrendBonus = rawTrendBonus * trendMultiplier;
+        const trendBonus = Number(exactTrendBonus.toFixed(1));
 
-      const addBonus = sizeBaseFixed + skillFixedBonus + oshiGroupBonus;
-      const baseSlotScore = bestDie + addBonus;
-      // 枠単位では小数を保持
-      const exactSlotScore = baseSlotScore * slotMultiplier;
-      const slotScore = Number(exactSlotScore.toFixed(1));
+        const exactGrossScore = exactSlotSum + exactTrendBonus;
+        const grossScore = Number(exactGrossScore.toFixed(1));
 
-      exactSlotSum += exactSlotScore;
-      rawPoints += slotScore;
+        const usedCost = getUsedCost(p);
+        const diffCost = Math.abs((Number(p?.venue?.budget) || 0) - usedCost);
+        const penaltyDie = rollDie();
+        const penalty = diffCost * penaltyDie;
 
-      slotDetails.push({
-        slotNo: idx + 1,
-        label: isGroup ? slot.group.name : `${slot.idol.name}（ソロ）`,
-        attr,
-        colorCategory: !isGroup ? slot.idol.colorCategory : "",
-        isLateSlot,
-        slotMultiplier,
-        diceCount,
-        sizeMatch,
-        rolls,
-        bestDie,
-        sizeBaseFixed,
-        skillFixedBonus,
-        oshiGroupBonus,
-        addBonus,
-        exactSlotScore,
-        slotScore
+        const exactFinalScore = exactGrossScore - penalty;
+        const finalScore = Math.round(exactFinalScore);
+
+        p.result = {
+          rawPoints: Number(rawPoints.toFixed(1)),
+          trendBonus,
+          trendMultiplier,
+          grossScore,
+          exactGrossScore,
+          usedCost,
+          diffCost,
+          penaltyDie,
+          penalty,
+          exactFinalScore,
+          finalScore,
+          slotDetails
+        };
+
+        console.log("[runLivePerformance] プレイヤー結果:", {
+          playerName: p.name,
+          exactSlotSum,
+          exactTrendBonus,
+          exactGrossScore,
+          penalty,
+          exactFinalScore,
+          finalScore
+        });
+      }
+
+      const revealedByPlayer = {};
+      state.players.forEach((pl) => {
+        revealedByPlayer[pl.id] = [];
       });
-    });
 
-    let rawTrendBonus = 0;
-    const attrs = slotDetails.map((s) => s.attr);
-    if (state.trend.id === "tr_1" || state.trend.id === "tr_2") {
-      for (let i = 0; i < attrs.length - 1; i++) {
-        if (isTrendPairMatch(state.trend.id, attrs[i], attrs[i + 1])) {
-          rawTrendBonus += 2;
-        }
+      const firstSlot = state.players[0]?.result?.slotDetails?.[0];
+      state.liveReveal = {
+        slotRound: 0,
+        playerIdx: 0,
+        revealedByPlayer,
+        isSpinning: Boolean(firstSlot),
+        spinFaces: Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie()),
+        penaltyStage: "none",
+        penaltyPlayerIdx: 0,
+        confirmedPenalties: {},
+        penaltySpinFace: rollDie(),
+        autoMode: false,
+        finishedAll: false
+      };
+
+      state.phase = 5;
+      state.passScreen = false;
+      addLog("ライブ開演！第1枠から裏向きカードを反転しつつサイコロを回します。");
+      render();
+      if (firstSlot) {
+        revealCurrentSlotAndStartDice();
       }
-    } else if (state.trend.id === "tr_3") {
-      const uniqueReal = new Set(attrs.filter((a) => a !== "Wild"));
-      if (uniqueReal.size >= 4) rawTrendBonus = 6;
-      else if (uniqueReal.size >= 3) rawTrendBonus = 3;
     }
 
-    // テーマ倍率を適用（小数を保持）
-    const exactTrendBonus = rawTrendBonus * trendMultiplier;
-    const trendBonus = Number(exactTrendBonus.toFixed(1));
-
-    const exactGrossScore = exactSlotSum + exactTrendBonus;
-    const grossScore = Number(exactGrossScore.toFixed(1));
-
-    const usedCost = getUsedCost(p);
-    const diffCost = Math.abs((Number(p?.venue?.budget) || 0) - usedCost);
-    const penaltyDie = rollDie();
-    const penalty = diffCost * penaltyDie;
-
-    // すべての小数を保持した状態で引き算し、最終スコアのみ四捨五入
-    const exactFinalScore = exactGrossScore - penalty;
-    const finalScore = Math.round(exactFinalScore);
-
-    p.result = {
-      rawPoints: Number(rawPoints.toFixed(1)),
-      trendBonus,
-      trendMultiplier,
-      grossScore,
-      exactGrossScore,
-      usedCost,
-      diffCost,
-      penaltyDie,
-      penalty,
-      exactFinalScore,
-      finalScore,
-      slotDetails
-    };
-
-    console.log("[runLivePerformance] プレイヤー結果:", {
-      playerName: p.name,
-      exactSlotSum,
-      exactTrendBonus,
-      exactGrossScore,
-      penalty,
-      exactFinalScore,
-      finalScore
-    });
-  }
-
-  const revealedByPlayer = {};
-  state.players.forEach((pl) => {
-    revealedByPlayer[pl.id] = [];
-  });
-
-  const firstSlot = state.players[0]?.result?.slotDetails?.[0];
-  state.liveReveal = {
-    slotRound: 0,
-    playerIdx: 0,
-    revealedByPlayer,
-    isSpinning: Boolean(firstSlot),
-    spinFaces: Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie()),
-    penaltyStage: "none",
-    penaltyPlayerIdx: 0,
-    confirmedPenalties: {},
-    penaltySpinFace: rollDie(),
-    autoMode: false,
-    finishedAll: false
-  };
-
-  state.phase = 5;
-  state.passScreen = false;
-  addLog("ライブ開演！第1枠から各プレイヤー順にサイコロを回します。");
-  startDiceSpinTicker();
-  render();
-}
 
 
     // =========================================================================
@@ -2459,82 +2592,126 @@ function runLivePerformance() {
       `;
     }
 
-        // [MODIFIED] 競り画面（フェーズ3）に現在プレイヤーの手持ちグループカード一覧を追加
-    // [MODIFIED] 被り時はサイコロ対決になる旨と、即時スキルの競りダイス補正を表示する renderPhase3
-function renderPhase3() {
-  const p = state.players[state.activePlayer];
-  const usedCost = getUsedCost(p);
-  const remBudget = p.venue.budget - usedCost;
-  const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
-  const activeInstantBonus = (p.skills || [])
-    .filter((sk) => sk.usedInstant)
-    .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
+    // [MODIFIED] LivehouseCardUI とカード外バッジ・ボタンを分離し、手持ちカード表示を復活させた renderPhase3
+    function renderPhase3() {
+      stopAuctionDuelSpinTimer();
 
-  return `
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">競りフェーズ（${state.auctionIndex + 1} / ${state.totalAuctionRounds} 回目）：${p.name} の希望選択</h2>
-        <span class="pill">希望が被ったらサイコロ対決！（同点は再ロール）</span>
-      </div>
+      const p = state.players[state.activePlayer];
+      const usedCost = getUsedCost(p);
+      const remBudget = p.venue.budget - usedCost;
+      const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
+      const activeInstantBonus = (p.skills || [])
+        .filter((sk) => sk.usedInstant)
+        .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
+      const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
 
-      <div class="status-strip" style="margin-bottom:14px;">
-        <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>・${p.venue.maxSlots}枠）</div>
-        <div>現在コスト：<strong>${usedCost} / ${p.venue.budget}</strong>（残り予算目安：<strong>${remBudget}</strong>）</div>
-        <div>所持グループ：<strong>${p.ownedGroups.length}枚</strong></div>
-        <div>現在の競りダイス補正：<strong>${activeInstantBonus >= 0 ? `+${activeInstantBonus}` : activeInstantBonus}</strong></div>
-      </div>
+      return `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">競りフェーズ（${state.auctionIndex + 1} / ${state.totalAuctionRounds} 回目）：${p.name} の希望選択</h2>
+            <span class="pill">希望が被ったらサイコロ対決！（同点は再ロール）</span>
+          </div>
 
-      <p class="muted" style="margin-top:0;">
-        獲得したいグループを1つ選んでください。他のプレイヤーと希望が被った場合、該当プレイヤー同士でサイコロ（1d6＋即時スキル補正）を振り、出目合計が高い方が獲得します。
-      </p>
+          <div class="status-strip" style="margin-bottom:14px;">
+            <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>・${p.venue.maxSlots}枠）</div>
+            <div>現在コスト：<strong>${usedCost} / ${p.venue.budget}</strong>（残り予算目安：<strong>${remBudget}</strong>）</div>
+            <div>所持グループ：<strong>${p.ownedGroups.length}枚</strong></div>
+            <div>現在の競りダイス補正：<strong>${activeInstantBonus >= 0 ? `+${activeInstantBonus}` : activeInstantBonus}</strong></div>
+          </div>
 
-      <div class="grid-cards" style="margin-bottom:16px;">
-        ${state.auctionPool.map((grp) => {
-          const isOshi = oshiGroupIds.has(String(grp.id));
-          const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
-          const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
-          const isExactBudget = grp.cost === remBudget;
+          <p class="muted" style="margin-top:0;">
+            獲得したいグループを1つ選んでください。他のプレイヤーと希望が被った場合、該当プレイヤー同士でサイコロ（1d6＋即時スキル補正）を振り、出目合計が高い方が獲得します。
+          </p>
 
-          return `
-            <div class="item-card">
-              ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
-              <div style="display:flex; justify-content:space-between; gap:6px;">
-                <strong>${grp.name}</strong>
-                <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-              </div>
-              <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
-              <div style="display:flex; flex-wrap:wrap; gap:4px;">
-                ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
-                ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
-                ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
-              </div>
-              <button class="primary" onclick="pickAuctionGroup('${grp.id}')">このグループを希望</button>
-            </div>
-          `;
-        }).join("")}
-      </div>
+          <div class="grid-cards" style="margin-bottom:20px;">
+            ${state.auctionPool.map((grp, idx) => {
+              const isOshi = oshiGroupIds.has(String(grp.id));
+              const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
+              const isExactBudget = grp.cost === remBudget;
 
-      <h3 class="card-title" style="margin-bottom:8px;">手札の即時スキル（この競り中に宣言可能）</h3>
-      <div class="grid-cards">
-        ${p.skills.map((sk) => {
-          const desc = typeof getSkillDescriptions === "function"
-            ? getSkillDescriptions(sk)
-            : { instantText: sk.instantDesc || "" };
-          return `
-            <div class="item-card">
-              <strong>${sk.name}</strong>
-              ${sk.flavorDesc ? `<div class="muted" style="font-size:0.78rem; font-style:italic;">${sk.flavorDesc}</div>` : ""}
-              <div class="muted" style="font-size:0.82rem;">競り効果：${desc.instantText}</div>
-              <button ${sk.usedInstant ? "disabled" : ""} onclick="useInstantSkill('${sk.instanceId}')">
-                ${sk.usedInstant ? "宣言済み" : "即時スキルを宣言"}
-              </button>
-            </div>
-          `;
-        }).join("")}
-      </div>
-    </div>
-  `;
-}
+              return `
+                <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                  ${canUseCardUi
+                    ? LivehouseCardUI.renderCard({
+                        cardType: "group",
+                        data: grp,
+                        size: "md",
+                        stateKey: `p3_pool_${state.auctionIndex}_${grp.id}_${idx}`,
+                        isFaceDown: false
+                      })
+                    : `
+                      <div>
+                        ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+                        <strong>${grp.name}</strong> <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                        <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（推し+${grp.oshiBonus}）</div>
+                      </div>
+                    `}
+                  <div style="display:flex; flex-wrap:wrap; gap:4px; justify-content:center;">
+                    ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
+                    ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
+                    ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
+                  </div>
+                  <button class="primary" onclick="pickAuctionGroup('${grp.id}')">このグループを希望</button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">手持ちグループカード（${p.ownedGroups.length}枚）</h3>
+          <div class="grid-cards" style="margin-bottom:20px;">
+            ${p.ownedGroups.length === 0
+              ? `<div class="muted" style="font-size:0.85rem;">現在所持しているグループカードはありません。</div>`
+              : p.ownedGroups.map((grp, idx) => {
+                  const isOshi = oshiGroupIds.has(String(grp.id));
+                  return `
+                    <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:6px;">
+                      ${canUseCardUi
+                        ? LivehouseCardUI.renderCard({
+                            cardType: "group",
+                            data: grp,
+                            size: "sm",
+                            stateKey: `p3_owned_${p.id}_${grp.id}_${idx}`,
+                            isFaceDown: false
+                          })
+                        : `<div><strong>${grp.name}</strong>（コスト${grp.cost} / [${grp.size}]）</div>`}
+                      ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し対象</span>` : ""}
+                    </div>
+                  `;
+                }).join("")}
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">手札の即時スキル（この競り中に宣言可能）</h3>
+          <div class="grid-cards">
+            ${p.skills.map((sk, idx) => {
+              const desc = typeof getSkillDescriptions === "function"
+                ? getSkillDescriptions(sk)
+                : { instantText: sk.instantDesc || "" };
+              return `
+                <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                  ${canUseCardUi
+                    ? LivehouseCardUI.renderCard({
+                        cardType: "skill",
+                        data: sk,
+                        size: "md",
+                        stateKey: `p3_skill_${p.id}_${sk.instanceId || idx}`,
+                        isFaceDown: false
+                      })
+                    : `
+                      <div>
+                        <strong>${sk.name}</strong>
+                        <div class="muted" style="font-size:0.82rem;">競り効果：${desc.instantText}</div>
+                      </div>
+                    `}
+                  <button ${sk.usedInstant ? "disabled" : ""} onclick="useInstantSkill('${sk.instanceId}')">
+                    ${sk.usedInstant ? "宣言済み" : "即時スキルを宣言"}
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `;
+    }
 
 
 
@@ -2574,205 +2751,237 @@ function renderPhase3() {
       `;
     }
 
-// [MODIFIED] 全枠必須ボタン制御・倍率／スキル説明自動生成表示を反映した renderPhase4
-function renderPhase4() {
-  const p = state.players[state.activePlayer];
-  const maxSlots = Number(p?.venue?.maxSlots) || 0;
-  const isAllSlotsFilled = p.timetable.length >= maxSlots;
-  const usedCost = getUsedCost(p);
-  const diff = usedCost - p.venue.budget;
-  const diffClass = diff === 0 ? "ok" : "warn";
-  const diffText = diff === 0 ? "ぴったり一致！" : diff > 0 ? `${diff}pt オーバー` : `${Math.abs(diff)}pt 未消化`;
-  const remBudget = p.venue.budget - usedCost;
-  const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
-  const preview = evaluateTimetablePreview(p, state.trend);
-  const confirmBtnText = state.isSoloMode ? "このタイテでスコア試算する" : "タイテを確定して次へ";
+    // [MODIFIED] 全枠必須ボタン制御・倍率／スキル説明自動生成表示を反映した renderPhase4
+    function renderPhase4() {
+      const p = state.players[state.activePlayer];
+      const maxSlots = Number(p?.venue?.maxSlots) || 0;
+      const isAllSlotsFilled = p.timetable.length >= maxSlots;
+      const usedCost = getUsedCost(p);
+      const diff = usedCost - p.venue.budget;
+      const diffClass = diff === 0 ? "ok" : "warn";
+      const diffText = diff === 0 ? "ぴったり一致！" : diff > 0 ? `${diff}pt オーバー` : `${Math.abs(diff)}pt 未消化`;
+      const remBudget = p.venue.budget - usedCost;
+      const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
+      const preview = evaluateTimetablePreview(p, state.trend);
+      const confirmBtnText = state.isSoloMode ? "このタイテでスコア試算する" : "タイテを確定して次へ";
 
-  return `
-    <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">${p.name}：タイムテーブル構築 ＆ スキルアタッチ</h2>
-        <button class="primary" ${!isAllSlotsFilled ? "disabled" : ""} onclick="finishTimetablePlayer()">
-          ${isAllSlotsFilled ? confirmBtnText : `全${maxSlots}枠を埋めて確定（${p.timetable.length}/${maxSlots}）`}
-        </button>
-      </div>
-
-      <div class="status-strip" style="margin-bottom:10px;">
-        <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>）</div>
-        <div>枠数：<strong>${p.timetable.length} / ${maxSlots}</strong>（全枠必須）</div>
-        <div>コスト：<strong>${usedCost} / ${p.venue.budget}</strong> <span class="${diffClass}">（${diffText}）</span></div>
-        <div>ベンチ控えグループ：<strong>${p.ownedGroups.length}枚</strong></div>
-      </div>
-
-      <div class="status-strip" style="margin-bottom:14px; background:rgba(184,107,255,0.08);">
-        <div>固定＆ボーナス合計：<strong>+${preview.totalFixedAndOshi}pt</strong>（内トレンド <strong>+${preview.trendBonus}pt</strong>）</div>
-        <div>予想満足度（四捨五入）：<strong>約 ${preview.expectedGrossTotal}pt</strong></div>
-        <div>
-          予算ズレリスク：
-          ${preview.diffCost === 0
-            ? `<span class="ok">✅ 0pt（ペナルティなし）</span>`
-            : `<span class="bad">⚠️ ${preview.diffCost}ptズレ → 予想減点 約 -${preview.expectedPenalty}pt</span>`}
-        </div>
-        <div>実質期待値（四捨五入）：<strong>約 ${preview.expectedNet}pt</strong></div>
-      </div>
-
-      <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${maxSlots}枠 — 全枠必須）</h3>
-      <div class="timetable-list" style="margin-bottom:16px;">
-        ${Array.from({ length: maxSlots }).map((_, idx) => {
-          const slot = p.timetable[idx];
-          if (!slot) {
-            return `
-              <div class="slot-row">
-                <div class="slot-badge">第${idx + 1}枠</div>
-                <div class="muted">（空き枠・配置必須）</div>
-                <div></div>
-              </div>
-            `;
-          }
-          const isGroup = slot.type === "group";
-          const title = isGroup ? slot.group.name : `${slot.idol.name}（ソロ出撃・コスト0）`;
-          const attr = isGroup ? slot.group.attr : "Wild";
-          const meta = isGroup ? `コスト${slot.group.cost} / [${slot.group.size}]` : "ワイルド属性（繋ぎ）";
-          const sp = preview.slots[idx];
-          const nextMatched = preview.pairMatches[idx];
-          const slotDesc = slot.attachedSkill ? getSkillDescriptions(slot.attachedSkill) : null;
-
-          return `
-            <div class="slot-row">
-              <div class="slot-badge">第${idx + 1}枠</div>
-              <div>
-                <strong>${title}</strong>
-                <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
-                ${!isGroup ? renderMemberColorBadge(slot.idol) : ""}
-                <span class="muted"> ${meta}</span>
-                <div style="font-size:0.84rem; margin-top:3px;">
-                  <span>🎲 ダイス${sp.diceCount}個</span>
-                  ${sp.sizeMatch ? ` <span class="ok">(規模一致!)</span>` : ""}
-                  ${sp.isLateSlot ? ` <span class="ok">[後半枠×${sp.slotMultiplier.toFixed(2)}]</span>` : (sp.slotMultiplier !== 1 ? ` <span>[倍率×${sp.slotMultiplier.toFixed(2)}]</span>` : "")}
-                  <span> / 規模固定<strong>+${sp.sizeBaseFixed}</strong></span>
-                  ${sp.minGuarantee ? ` / <span class="ok">最低${sp.minGuarantee}保証</span>` : ""}
-                  ${sp.oshiBonus ? ` / <span style="color:var(--accent-2);">💖 推し+${sp.oshiBonus}</span>` : ""}
-                  ${sp.skillFixedBonus ? ` / <span style="color:var(--ok);">⚡ スキル+${sp.skillFixedBonus}</span>` : ""}
-                  <span class="muted">（枠期待値 約${sp.expectedSlotScore}pt）</span>
-                </div>
-                ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.84rem;">⚡ スキル：${slot.attachedSkill.name}（${slotDesc.slotText}）</div>` : ""}
-                ${idx < p.timetable.length - 1 ? `
-                  <div style="font-size:0.8rem; margin-top:3px;">
-                    ${nextMatched
-                      ? `<span class="ok">🔗 次枠とトレンド連携成立（+2pt）</span>`
-                      : `<span class="muted">↳ 次枠とのトレンド連携：なし</span>`}
-                  </div>
-                ` : ""}
-              </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button ${idx === 0 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx - 1})">↑</button>
-                <button ${idx === p.timetable.length - 1 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx + 1})">↓</button>
-                ${p.selectedSkillId ? `<button onclick="attachSkillToSlot(${idx})">スキル付与</button>` : ""}
-                <button class="danger" onclick="removeSlotItem(${idx})">外す</button>
-              </div>
-            </div>
-          `;
-        }).join("")}
-      </div>
-
-      <h3 class="card-title" style="margin-bottom:8px;">楽屋の推しメン（3名）— グループ配置でボーナス or ソロ出撃（ワイルド枠）</h3>
-      <div class="grid-cards" style="margin-bottom:16px;">
-        ${p.oshis.map((o, idx) => {
-          const grp = getGroup(o.idol.groupId);
-          const hasGroupInTimetable = p.timetable.some((s) => s.type === "group" && String(s.group.id) === String(o.idol.groupId));
-          const oshiDesc = o.attachedSkill ? getSkillDescriptions(o.attachedSkill) : null;
-          return `
-            <div class="item-card">
-              ${o.idol.image_url ? `<img class="card-thumb-square" src="${o.idol.image_url}" alt="${o.idol.name}" />` : ""}
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                <strong>${o.idol.name}</strong>
-                ${renderMemberColorBadge(o.idol)}
-              </div>
-              <div class="muted">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
-              <div style="font-size:0.8rem;">
-                ${hasGroupInTimetable
-                  ? `<span class="ok">💖 所属グループ配置中（推しボーナス発動！）</span>`
-                  : `<span class="muted">未配置（ソロ出撃でワイルド繋ぎ可）</span>`}
-              </div>
-              ${o.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem;">⚡ ${o.attachedSkill.name}（${oshiDesc.idolText}）</div>` : ""}
-              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
-                <button ${o.onStage || p.timetable.length >= maxSlots ? "disabled" : ""} onclick="addOshiSoloToTimetable(${idx})">
-                  ${o.onStage ? "ソロ出撃中" : "ソロ出撃（コスト0）"}
-                </button>
-                ${p.selectedSkillId ? `<button onclick="attachSkillToOshi(${idx})">スキル付与</button>` : ""}
-              </div>
-            </div>
-          `;
-        }).join("")}
-      </div>
-
-      <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（残り ${p.ownedGroups.length}枚 — クリックでタイテに追加）</h3>
-      <div class="grid-cards" style="margin-bottom:16px;">
-        ${p.ownedGroups.map((grp, idx) => {
-          const isOshi = oshiGroupIds.has(String(grp.id));
-          const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
-          const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
-          const isExactBudget = grp.cost === remBudget;
-          return `
-            <div class="item-card">
-              ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
-              <div style="display:flex; justify-content:space-between; gap:6px;">
-                <strong>${grp.name}</strong>
-                <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-              </div>
-              <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
-              <div style="display:flex; flex-wrap:wrap; gap:4px;">
-                ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
-                ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
-                ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
-              </div>
-              <button ${p.timetable.length >= maxSlots ? "disabled" : ""} onclick="addGroupToTimetable(${idx})">
-                タイテに追加
-              </button>
-            </div>
-          `;
-        }).join("")}
-      </div>
-
-      <h3 class="card-title" style="margin-bottom:8px;">手札スキルカード（選んでから「枠」または「推し」に付与）</h3>
-      <div class="grid-cards" style="margin-bottom:16px;">
-        ${p.skills.map((sk) => {
-          const isSel = p.selectedSkillId === sk.instanceId;
-          const skDesc = getSkillDescriptions(sk);
-          return `
-            <div class="item-card ${isSel ? "selected" : ""}">
-              <strong>${sk.name}</strong>
-              ${sk.flavorDesc ? `<div class="muted" style="font-size:0.78rem; font-style:italic;">${sk.flavorDesc}</div>` : ""}
-              <div class="muted" style="font-size:0.8rem;">推し付与：${skDesc.idolText}</div>
-              <div class="muted" style="font-size:0.8rem;">枠付与：${skDesc.slotText}</div>
-              <button class="${isSel ? "active-pill" : ""}" onclick="selectSkillForAttach('${sk.instanceId}')">
-                ${isSel ? "付与先を選択中..." : "このスキルを選ぶ"}
-              </button>
-            </div>
-          `;
-        }).join("")}
-      </div>
-
-      ${!state.isSoloMode ? `
-        <h3 class="card-title" style="margin-bottom:8px;">中央確認・割り込み宣言（全員確認用）</h3>
-        <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          ${state.players.map((pl) => `
-            <button class="${pl.interrupted ? "active-pill" : ""}" onclick="toggleInterrupt(${pl.id})">
-              ${pl.name} 割り込み：${pl.interrupted ? "宣言中！" : "なし"}
+      return `
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">${p.name}：タイムテーブル構築 ＆ スキルアタッチ</h2>
+            <button class="primary" ${!isAllSlotsFilled ? "disabled" : ""} onclick="finishTimetablePlayer()">
+              ${isAllSlotsFilled ? confirmBtnText : `全${maxSlots}枠を埋めて確定（${p.timetable.length}/${maxSlots}）`}
             </button>
-          `).join("")}
+          </div>
+
+          <div class="status-strip" style="margin-bottom:10px;">
+            <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>）</div>
+            <div>枠数：<strong>${p.timetable.length} / ${maxSlots}</strong>（全枠必須）</div>
+            <div>コスト：<strong>${usedCost} / ${p.venue.budget}</strong> <span class="${diffClass}">（${diffText}）</span></div>
+            <div>ベンチ控えグループ：<strong>${p.ownedGroups.length}枚</strong></div>
+          </div>
+
+          <div class="status-strip" style="margin-bottom:14px; background:rgba(184,107,255,0.08);">
+            <div>固定＆ボーナス合計：<strong>+${preview.totalFixedAndOshi}pt</strong>（内トレンド <strong>+${preview.trendBonus}pt</strong>）</div>
+            <div>予想満足度（四捨五入）：<strong>約 ${preview.expectedGrossTotal}pt</strong></div>
+            <div>
+              予算ズレリスク：
+              ${preview.diffCost === 0
+                ? `<span class="ok">✅ 0pt（ペナルティなし）</span>`
+                : `<span class="bad">⚠️ ${preview.diffCost}ptズレ → 予想減点 約 -${preview.expectedPenalty}pt</span>`}
+            </div>
+            <div>実質期待値（四捨五入）：<strong>約 ${preview.expectedNet}pt</strong></div>
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">タイムテーブル（${p.timetable.length}/${maxSlots}枠 — 全枠必須）</h3>
+          <div class="timetable-list" style="margin-bottom:16px;">
+            ${Array.from({ length: maxSlots }).map((_, idx) => {
+              const slot = p.timetable[idx];
+              if (!slot) {
+                return `
+                  <div class="slot-row">
+                    <div class="slot-badge">第${idx + 1}枠</div>
+                    <div class="muted">（空き枠・配置必須）</div>
+                    <div></div>
+                  </div>
+                `;
+              }
+              const isGroup = slot.type === "group";
+              const title = isGroup ? slot.group.name : `${slot.idol.name}（ソロ出撃・コスト0）`;
+              const attr = isGroup ? slot.group.attr : "Wild";
+              const meta = isGroup ? `コスト${slot.group.cost} / [${slot.group.size}]` : "ワイルド属性（繋ぎ）";
+              const sp = preview.slots[idx];
+              const nextMatched = preview.pairMatches[idx];
+              const slotDesc = slot.attachedSkill ? getSkillDescriptions(slot.attachedSkill) : null;
+
+              return `
+                <div class="slot-row">
+                  <div class="slot-badge">第${idx + 1}枠</div>
+                  <div>
+                    <strong>${title}</strong>
+                    <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
+                    ${!isGroup ? renderMemberColorBadge(slot.idol) : ""}
+                    <span class="muted"> ${meta}</span>
+                    <div style="font-size:0.84rem; margin-top:3px;">
+                      <span>🎲 ダイス${sp.diceCount}個</span>
+                      ${sp.sizeMatch ? ` <span class="ok">(規模一致!)</span>` : ""}
+                      ${sp.isLateSlot ? ` <span class="ok">[後半枠×${sp.slotMultiplier.toFixed(2)}]</span>` : (sp.slotMultiplier !== 1 ? ` <span>[倍率×${sp.slotMultiplier.toFixed(2)}]</span>` : "")}
+                      <span> / 規模固定<strong>+${sp.sizeBaseFixed}</strong></span>
+                      ${sp.minGuarantee ? ` / <span class="ok">最低${sp.minGuarantee}保証</span>` : ""}
+                      ${sp.oshiBonus ? ` / <span style="color:var(--accent-2);">💖 推し+${sp.oshiBonus}</span>` : ""}
+                      ${sp.skillFixedBonus ? ` / <span style="color:var(--ok);">⚡ スキル+${sp.skillFixedBonus}</span>` : ""}
+                      <span class="muted">（枠期待値 約${sp.expectedSlotScore}pt）</span>
+                    </div>
+                    ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.84rem;">⚡ スキル：${slot.attachedSkill.name}（${slotDesc.slotText}）</div>` : ""}
+                    ${idx < p.timetable.length - 1 ? `
+                      <div style="font-size:0.8rem; margin-top:3px;">
+                        ${nextMatched
+                          ? `<span class="ok">🔗 次枠とトレンド連携成立（+2pt）</span>`
+                          : `<span class="muted">↳ 次枠とのトレンド連携：なし</span>`}
+                      </div>
+                    ` : ""}
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button ${idx === 0 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx - 1})">↑</button>
+                    <button ${idx === p.timetable.length - 1 ? "disabled" : ""} onclick="moveSlot(${idx}, ${idx + 1})">↓</button>
+                    ${p.selectedSkillId ? `<button onclick="attachSkillToSlot(${idx})">スキル付与</button>` : ""}
+                    <button class="danger" onclick="removeSlotItem(${idx})">外す</button>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">楽屋の推しメン（3名）— グループ配置でボーナス or ソロ出撃（ワイルド枠）</h3>
+          <div class="grid-cards" style="margin-bottom:16px;">
+            ${p.oshis.map((o, idx) => {
+              const grp = getGroup(o.idol.groupId);
+              const hasGroupInTimetable = p.timetable.some((s) => s.type === "group" && String(s.group.id) === String(o.idol.groupId));
+              const oshiDesc = o.attachedSkill ? getSkillDescriptions(o.attachedSkill) : null;
+              return `
+                <div class="item-card">
+                  ${o.idol.image_url ? `<img class="card-thumb-square" src="${o.idol.image_url}" alt="${o.idol.name}" />` : ""}
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                    <strong>${o.idol.name}</strong>
+                    ${renderMemberColorBadge(o.idol)}
+                  </div>
+                  <div class="muted">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
+                  <div style="font-size:0.8rem;">
+                    ${hasGroupInTimetable
+                      ? `<span class="ok">💖 所属グループ配置中（推しボーナス発動！）</span>`
+                      : `<span class="muted">未配置（ソロ出撃でワイルド繋ぎ可）</span>`}
+                  </div>
+                  ${o.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem;">⚡ ${o.attachedSkill.name}（${oshiDesc.idolText}）</div>` : ""}
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
+                    <button ${o.onStage || p.timetable.length >= maxSlots ? "disabled" : ""} onclick="addOshiSoloToTimetable(${idx})">
+                      ${o.onStage ? "ソロ出撃中" : "ソロ出撃（コスト0）"}
+                    </button>
+                    ${p.selectedSkillId ? `<button onclick="attachSkillToOshi(${idx})">スキル付与</button>` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（残り ${p.ownedGroups.length}枚 — クリックでタイテに追加）</h3>
+          <div class="grid-cards" style="margin-bottom:16px;">
+            ${p.ownedGroups.map((grp, idx) => {
+              const isOshi = oshiGroupIds.has(String(grp.id));
+              const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
+              const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
+              const isExactBudget = grp.cost === remBudget;
+              return `
+                <div class="item-card">
+                  ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+                  <div style="display:flex; justify-content:space-between; gap:6px;">
+                    <strong>${grp.name}</strong>
+                    <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                  </div>
+                  <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
+                  <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                    ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
+                    ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
+                    ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
+                  </div>
+                  <button ${p.timetable.length >= maxSlots ? "disabled" : ""} onclick="addGroupToTimetable(${idx})">
+                    タイテに追加
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">手札スキルカード（選んでから「枠」または「推し」に付与）</h3>
+          <div class="grid-cards" style="margin-bottom:16px;">
+            ${p.skills.map((sk) => {
+              const isSel = p.selectedSkillId === sk.instanceId;
+              const skDesc = getSkillDescriptions(sk);
+              return `
+                <div class="item-card ${isSel ? "selected" : ""}">
+                  <strong>${sk.name}</strong>
+                  ${sk.flavorDesc ? `<div class="muted" style="font-size:0.78rem; font-style:italic;">${sk.flavorDesc}</div>` : ""}
+                  <div class="muted" style="font-size:0.8rem;">推し付与：${skDesc.idolText}</div>
+                  <div class="muted" style="font-size:0.8rem;">枠付与：${skDesc.slotText}</div>
+                  <button class="${isSel ? "active-pill" : ""}" onclick="selectSkillForAttach('${sk.instanceId}')">
+                    ${isSel ? "付与先を選択中..." : "このスキルを選ぶ"}
+                  </button>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          ${!state.isSoloMode ? `
+            <h3 class="card-title" style="margin-bottom:8px;">中央確認・割り込み宣言（全員確認用）</h3>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              ${state.players.map((pl) => `
+                <button class="${pl.interrupted ? "active-pill" : ""}" onclick="toggleInterrupt(${pl.id})">
+                  ${pl.name} 割り込み：${pl.interrupted ? "宣言中！" : "なし"}
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
         </div>
-      ` : ""}
-    </div>
-  `;
-}
+      `;
+    }
 
 
 
-    // [MODIFIED] ペナルティダイスを一人ずつ停止・確定する画面と、確定済み一覧の表示に対応
+    // [MODIFIED] 発表中は大カード（lg）・確定枠は中カード（md）へ縮小・最終画面では枠＝中カード／未使用グループ＆アイドル＝小カード（sm）一覧を表示
     function renderPhase5() {
       const rev = state.liveReveal;
       const headingText = state.isSoloMode ? "📊 1人用スコア試算・ダイス公開" : "🎤 ライブ開演・枠ごとサイコロ公開";
+      const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+
+      const renderSlotCard = (slotDetail, size, stateKey, isFaceDown = false) => {
+        if (!canUseCardUi) {
+          return `
+            <div class="item-card" style="padding:10px;">
+              <strong>${slotDetail.label}</strong>
+              <span class="tag attr-${slotDetail.attr}">${ATTR_LABEL[slotDetail.attr]}</span>
+            </div>
+          `;
+        }
+        if (slotDetail.slotType === "group" && slotDetail.groupData) {
+          return LivehouseCardUI.renderCard({
+            cardType: "group",
+            data: slotDetail.groupData,
+            size,
+            stateKey,
+            isFaceDown
+          });
+        }
+        const idolPayload = slotDetail.idolData || {
+          name: slotDetail.label,
+          colorCategory: slotDetail.colorCategory || "Wild"
+        };
+        return LivehouseCardUI.renderCard({
+          cardType: "idol",
+          data: idolPayload,
+          size,
+          stateKey,
+          isFaceDown
+        });
+      };
 
       if (rev && rev.penaltyStage === "spinning") {
         const targetP = state.players[rev.penaltyPlayerIdx];
@@ -2847,12 +3056,16 @@ function renderPhase4() {
             </div>
 
             ${currentSlot ? `
-              <div class="item-card" style="padding:16px; margin-bottom:16px; border-color:var(--accent);">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div class="item-card" style="padding:16px; margin-bottom:16px; border-color:var(--accent); display:flex; flex-wrap:wrap; gap:18px; align-items:center;">
+                <div>
+                  ${renderSlotCard(currentSlot, "lg", `p5_active_slot_${rev.slotRound}_${currentP.id}`, false)}
+                </div>
+                <div style="flex:1; min-width:240px; display:flex; flex-direction:column; gap:10px;">
                   <div>
                     <span class="tag">第${rev.slotRound + 1}枠 / ${currentSlot.diceCount}個ダイス</span>
                     <strong style="font-size:1.1rem; margin-left:6px;">${currentSlot.label}</strong>
                     <span class="tag attr-${currentSlot.attr}">${ATTR_LABEL[currentSlot.attr]}</span>
+                    ${currentSlot.isLateSlot ? `<span class="tag" style="color:var(--ok);">後半枠×${currentSlot.slotMultiplier.toFixed(2)}</span>` : ""}
                   </div>
                   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:700;">
                     ${rev.isSpinning ? `
@@ -2867,7 +3080,7 @@ function renderPhase4() {
                         }).join("")}
                       </span>
                       <span>
-                        確定：採用 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong> ＝ <span class="ok">${currentSlot.slotScore}pt</span>
+                        確定：採用 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong>${currentSlot.slotMultiplier !== 1 ? ` × 倍率<strong>${currentSlot.slotMultiplier.toFixed(2)}</strong>` : ""} ＝ <span class="ok">${currentSlot.slotScore}pt</span>
                       </span>
                     `}
                   </div>
@@ -2879,11 +3092,11 @@ function renderPhase4() {
               </div>
             `}
 
-            <h3 class="card-title" style="margin-bottom:8px;">確定済みの枠カード（横：プレイヤー / 縦：確定枠）</h3>
+            <h3 class="card-title" style="margin-bottom:8px;">確定済みの枠カード（中カード縮小・横：プレイヤー / 縦：確定枠）</h3>
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; align-items:start;">
               ${state.players.map((pl) => {
                 const cards = rev.revealedByPlayer[pl.id] || [];
-                const subtotal = cards.reduce((sum, c) => sum + c.slotScore, 0);
+                const subtotal = Number(cards.reduce((sum, c) => sum + c.slotScore, 0).toFixed(1));
                 return `
                   <div class="item-card" style="gap:8px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:6px;">
@@ -2892,17 +3105,16 @@ function renderPhase4() {
                     </div>
                     ${cards.length === 0
                       ? `<div class="muted" style="font-size:0.82rem;">（まだ確定枠はありません）</div>`
-                      : `<div style="display:flex; flex-direction:column; gap:8px;">
-                          ${cards.map((c) => `
-                            <div class="item-card" style="background:var(--bg); padding:10px;">
-                              <div style="display:flex; justify-content:space-between; gap:4px; align-items:center;">
+                      : `<div style="display:flex; flex-direction:column; gap:10px; align-items:center;">
+                          ${cards.map((c, cIdx) => `
+                            <div class="item-card" style="background:var(--bg); padding:10px; align-items:center; width:100%;">
+                              ${renderSlotCard(c, "md", `p5_done_${pl.id}_${c.slotNo}_${cIdx}`, false)}
+                              <div style="display:flex; justify-content:space-between; gap:6px; align-items:center; width:100%; margin-top:4px;">
                                 <span class="tag">第${c.slotNo}枠</span>
                                 <strong class="ok">${c.slotScore}pt</strong>
                               </div>
-                              <div style="font-weight:700;">${c.label}</div>
-                              <span class="tag attr-${c.attr}" style="width:fit-content;">${ATTR_LABEL[c.attr]}</span>
-                              <div class="muted" style="font-size:0.78rem;">
-                                ダイス[${c.rolls.join(", ")}] 採用${c.bestDie} ＋固定+${c.addBonus}
+                              <div class="muted" style="font-size:0.78rem; text-align:center;">
+                                ダイス[${c.rolls.join(", ")}] 採用${c.bestDie} ＋固定+${c.addBonus}${c.slotMultiplier !== 1 ? ` ×${c.slotMultiplier.toFixed(2)}` : ""}
                               </div>
                             </div>
                           `).join("")}
@@ -2930,6 +3142,7 @@ function renderPhase4() {
           <div style="display:grid; gap:14px;">
             ${sorted.map((p, rank) => {
               const r = p.result;
+              const oshiIdols = (p.oshis || []).map((o) => o.idol).filter(Boolean);
               return `
                 <div class="item-card" style="padding:16px;">
                   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -2943,36 +3156,64 @@ function renderPhase4() {
                     </div>
                   </div>
 
-                  <div style="display:grid; gap:6px; margin-top:8px; font-size:0.85rem;">
+                  <div style="margin-top:10px;">
+                    <div class="muted" style="font-size:0.82rem; margin-bottom:6px;">🎤 タイムテーブル（中カード一覧）</div>
                     ${r.slotDetails.length === 0
                       ? `<div class="muted">（配置枠なし）</div>`
-                      : r.slotDetails.map((s) => `
-                        <div style="background:rgba(255,255,255,0.03); padding:6px 10px; border-radius:8px;">
-                          <strong>第${s.slotNo}枠：${s.label}</strong>
-                          <span class="tag attr-${s.attr}">${ATTR_LABEL[s.attr]}</span>
-                          → ダイス [${s.rolls.join(", ")}] 採用 <strong>${s.bestDie}</strong>
-                          ＋ 規模固定 <strong>${s.sizeBaseFixed}</strong>
-                          ＋ スキル <strong>${s.skillFixedBonus}</strong>
-                          ＋ 推し <strong>${s.oshiGroupBonus}</strong>
-                          ＝ <strong>${s.slotScore}pt</strong>
-                        </div>
-                      `).join("")}
-                  </div>
-
-                  <div style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
-                    <div class="muted" style="font-size:0.82rem; margin-bottom:6px;">
-                      🃏 手札公開（ベンチ控え・未使用グループ ${p.ownedGroups.length}枚）
-                    </div>
-                    ${p.ownedGroups.length === 0
-                      ? `<div class="muted" style="font-size:0.82rem;">（ベンチ控えカードなし）</div>`
-                      : `<div style="display:flex; flex-wrap:wrap; gap:6px;">
-                          ${p.ownedGroups.map((g) => `
-                            <span class="tag attr-${g.attr}">${g.name}（コスト${g.cost} / [${g.size}]）</span>
+                      : `<div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start;">
+                          ${r.slotDetails.map((s, sIdx) => `
+                            <div class="item-card" style="padding:8px; align-items:center; gap:6px;">
+                              ${renderSlotCard(s, "md", `p5_final_slot_${p.id}_${s.slotNo}_${sIdx}`, false)}
+                              <span class="tag">第${s.slotNo}枠：<strong>${s.slotScore}pt</strong></span>
+                              <div class="muted" style="font-size:0.75rem; text-align:center;">
+                                ダイス[${s.rolls.join(", ")}] 採用${s.bestDie}＋固定+${s.addBonus}${s.slotMultiplier !== 1 ? ` ×${s.slotMultiplier.toFixed(2)}` : ""}
+                              </div>
+                            </div>
                           `).join("")}
                         </div>`}
                   </div>
 
-                  <div style="font-size:0.9rem; margin-top:8px; padding-top:8px; border-top:1px solid var(--border);">
+                  <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+                    <div class="muted" style="font-size:0.82rem; margin-bottom:6px;">
+                      🃏 未使用グループカード（小カード一覧・${p.ownedGroups.length}枚）
+                    </div>
+                    ${p.ownedGroups.length === 0
+                      ? `<div class="muted" style="font-size:0.82rem;">（未使用グループカードなし）</div>`
+                      : `<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start;">
+                          ${p.ownedGroups.map((g, gIdx) => canUseCardUi
+                            ? LivehouseCardUI.renderCard({
+                                cardType: "group",
+                                data: g,
+                                size: "sm",
+                                stateKey: `p5_unused_grp_${p.id}_${g.id}_${gIdx}`,
+                                isFaceDown: false
+                              })
+                            : `<span class="tag attr-${g.attr}">${g.name}（コスト${g.cost} / [${g.size}]）</span>`
+                          ).join("")}
+                        </div>`}
+                  </div>
+
+                  <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+                    <div class="muted" style="font-size:0.82rem; margin-bottom:6px;">
+                      💖 手持ちアイドルカード（小カード一覧・${oshiIdols.length}枚）
+                    </div>
+                    ${oshiIdols.length === 0
+                      ? `<div class="muted" style="font-size:0.82rem;">（手持ちアイドルカードなし）</div>`
+                      : `<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start;">
+                          ${oshiIdols.map((idol, iIdx) => canUseCardUi
+                            ? LivehouseCardUI.renderCard({
+                                cardType: "idol",
+                                data: idol,
+                                size: "sm",
+                                stateKey: `p5_hand_idol_${p.id}_${idol.id || iIdx}`,
+                                isFaceDown: false
+                              })
+                            : `<span class="tag">${idol.name}</span>`
+                          ).join("")}
+                        </div>`}
+                  </div>
+
+                  <div style="font-size:0.9rem; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);">
                     <div>枠満足度合計：<strong>${r.rawPoints}pt</strong> ／ トレンドボーナス：<strong>+${r.trendBonus}pt</strong> → 満足度小計 <strong>${r.grossScore}pt</strong></div>
                     <div>
                       予算ズレ計算：使用コスト <strong>${r.usedCost}</strong> vs 予算 <strong>${p.venue.budget}</strong>（ズレ <strong>${r.diffCost}</strong>）× ペナルティダイス <strong>${r.penaltyDie}</strong> ＝ <span class="bad">-${r.penalty}pt</span>
@@ -2985,6 +3226,7 @@ function renderPhase4() {
         </div>
       `;
     }
+
 
     // [NEW] 確定済みのペナルティダイス結果一覧を表示する補助関数
     function renderConfirmedPenaltiesList(players, confirmedMap) {
