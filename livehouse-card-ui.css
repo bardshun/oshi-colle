@@ -1,0 +1,415 @@
+  :root {
+    --lh-bg: #161822;
+    --lh-modal-backdrop: rgba(10, 12, 20, 0.78);
+  }
+
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--lh-bg);
+    color: #f3f4f6;
+    font-family: 'M PLUS Rounded 1c', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+  }
+
+  /* =========================================================================
+     属性別カラー定義（Cute:ピンク / Cool:青 / Passionate:オレンジ / Party:黄色）
+     枠線（--lh-main）に属性色を強く反映し、右肩バッジも維持
+     ========================================================================= */
+  .lh-card-box {
+    --lh-main: #ff4f8b;
+    --lh-sub: #ff9ebb;
+    --lh-bg-start: #fff0f6;
+    --lh-bg-end: #ffd6e7;
+    --lh-border: #ff4f8b;
+    --lh-accent: #d81b60;
+    --lh-shine: rgba(255, 79, 139, 0.45);
+
+    position: relative;
+    perspective: 1200px;
+    box-sizing: border-box;
+    user-select: none;
+  }
+
+  .lh-card-box[data-attr="Cool"],
+  .lh-card-box[data-attr="cool"] {
+    --lh-main: #2979ff;
+    --lh-sub: #82b1ff;
+    --lh-bg-start: #eef6ff;
+    --lh-bg-end: #cde3ff;
+    --lh-border: #2979ff;
+    --lh-accent: #1565c0;
+    --lh-shine: rgba(41, 121, 255, 0.45);
+  }
+
+  .lh-card-box[data-attr="Passionate"],
+  .lh-card-box[data-attr="passion"],
+  .lh-card-box[data-attr="passionate"] {
+    --lh-main: #ff7b00;
+    --lh-sub: #ffb76b;
+    --lh-bg-start: #fff6ec;
+    --lh-bg-end: #ffe0bd;
+    --lh-border: #ff7b00;
+    --lh-accent: #c65100;
+    --lh-shine: rgba(255, 123, 0, 0.45);
+  }
+
+  .lh-card-box[data-attr="Party"],
+  .lh-card-box[data-attr="party"] {
+    --lh-main: #eab308;
+    --lh-sub: #fde047;
+    --lh-bg-start: #fefce8;
+    --lh-bg-end: #fef08a;
+    --lh-border: #eab308;
+    --lh-accent: #854d0e;
+    --lh-shine: rgba(234, 179, 8, 0.48);
+  }
+
+  .lh-card-box[data-attr="Wild"],
+  .lh-card-box[data-attr="wild"] {
+    --lh-main: #14b8a6;
+    --lh-sub: #5eead4;
+    --lh-bg-start: #f0fdfa;
+    --lh-bg-end: #ccfbf1;
+    --lh-border: #14b8a6;
+    --lh-accent: #0f766e;
+    --lh-shine: rgba(20, 184, 166, 0.42);
+  }
+
+  /* アイドルカード・スキルカードは既存定義を維持 */
+  .lh-card-box[data-card-type="idol"] {
+    --lh-main: #ec4899;
+    --lh-sub: #f9a8d4;
+    --lh-bg-start: #fdf2f8;
+    --lh-bg-end: #fbcfe8;
+    --lh-border: #ec4899;
+    --lh-accent: #be185d;
+    --lh-shine: rgba(236, 72, 153, 0.42);
+  }
+
+  .lh-card-box[data-card-type="skill"] {
+    --lh-main: #7e57c2;
+    --lh-sub: #b39ddb;
+    --lh-bg-start: #f3e5f5;
+    --lh-bg-end: #d1c4e9;
+    --lh-border: #7e57c2;
+    --lh-accent: #4527a0;
+    --lh-shine: rgba(126, 87, 194, 0.45);
+  }
+
+  /* =========================================================================
+     サイズ定義（lg: 大 / md: 中 / sm: 小）
+     ========================================================================= */
+  .lh-card-box[data-size="lg"] {
+    width: 260px;
+    height: 380px;
+  }
+
+  .lh-card-box[data-size="md"] {
+    width: 176px;
+    height: 230px;
+  }
+
+  .lh-card-box[data-size="sm"] {
+    width: 108px;
+    height: 136px;
+  }
+
+  .lh-card-box[data-size="md"],
+  .lh-card-box[data-size="sm"] {
+    cursor: pointer;
+  }
+
+  /* =========================================================================
+     プログラム制御の3Dフリップ演出
+     ※ホバーやカードクリックでは裏返らない
+     ========================================================================= */
+  .lh-card-inner {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    transform-style: preserve-3d;
+    transform: rotateY(0deg);
+  }
+
+  .lh-card-inner.is-animating {
+    transition: transform 0.65s cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
+
+  .lh-card-box.is-face-down .lh-card-inner {
+    transform: rotateY(180deg);
+  }
+
+  .lh-card-face {
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    box-sizing: border-box;
+    overflow: hidden;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38), 0 0 14px var(--lh-shine);
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-face { border-radius: 22px; }
+  .lh-card-box[data-size="md"] .lh-card-face { border-radius: 16px; }
+  .lh-card-box[data-size="sm"] .lh-card-face { border-radius: 12px; }
+
+  /* 裏面デザイン */
+  .lh-card-back {
+    transform: rotateY(180deg);
+    background: linear-gradient(135deg, #272b40 0%, #181a28 100%);
+    border: 3px solid rgba(255, 255, 255, 0.28);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .lh-card-back img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .lh-card-back-emblem {
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    background: rgba(255, 255, 255, 0.08);
+    color: #e2e8f0;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-back-emblem { font-size: 13px; }
+  .lh-card-box[data-size="md"] .lh-card-back-emblem { font-size: 11px; }
+  .lh-card-box[data-size="sm"] .lh-card-back-emblem { font-size: 9px; padding: 4px 6px; }
+
+  /* 表面デザイン（属性枠色を強調） */
+  .lh-card-front {
+    background: linear-gradient(160deg, var(--lh-bg-start) 0%, var(--lh-bg-end) 100%);
+    border-style: solid;
+    border-color: var(--lh-border);
+    display: flex;
+    flex-direction: column;
+    color: #2d2a32;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-front { border-width: 6px; padding: 10px; gap: 8px; }
+  .lh-card-box[data-size="md"] .lh-card-front { border-width: 4px; padding: 7px; gap: 5px; }
+  .lh-card-box[data-size="sm"] .lh-card-front { border-width: 3.5px; padding: 5px; gap: 4px; }
+
+  .lh-card-front::after {
+    content: "";
+    position: absolute;
+    inset: -60%;
+    background: linear-gradient(
+      125deg,
+      transparent 35%,
+      rgba(255, 255, 255, 0.65) 48%,
+      var(--lh-shine) 52%,
+      transparent 65%
+    );
+    pointer-events: none;
+    mix-blend-mode: color-dodge;
+    transform: rotate(20deg);
+  }
+
+  .lh-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1.5px solid var(--lh-main);
+    z-index: 2;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-head { border-radius: 12px; padding: 5px 10px; }
+  .lh-card-box[data-size="md"] .lh-card-head { border-radius: 9px; padding: 3px 7px; }
+  .lh-card-box[data-size="sm"] .lh-card-head { border-radius: 7px; padding: 2px 5px; }
+
+  .lh-card-title {
+    font-weight: 800;
+    color: #2c2834;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-title { font-size: 14px; }
+  .lh-card-box[data-size="md"] .lh-card-title { font-size: 11px; }
+  .lh-card-box[data-size="sm"] .lh-card-title { font-size: 9.5px; }
+
+  /* 右肩バッジ（Partyの黄色背景でも視認できるよう文字色調整） */
+  .lh-card-attr-badge {
+    font-weight: 900;
+    color: #ffffff;
+    background: var(--lh-main);
+    border-radius: 999px;
+    flex-shrink: 0;
+    line-height: 1.2;
+  }
+
+  .lh-card-box[data-attr="Party"] .lh-card-attr-badge,
+  .lh-card-box[data-attr="party"] .lh-card-attr-badge {
+    color: #2c2000;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-attr-badge { font-size: 11px; padding: 2px 8px; }
+  .lh-card-box[data-size="md"] .lh-card-attr-badge { font-size: 9px; padding: 1.5px 6px; }
+  .lh-card-box[data-size="sm"] .lh-card-attr-badge { font-size: 8px; padding: 1px 5px; }
+
+  /* イラスト枠 */
+  .lh-card-media {
+    flex: 1 1 auto;
+    min-height: 0;
+    background: rgba(255, 255, 255, 0.88);
+    border: 2px solid var(--lh-main);
+    overflow: hidden;
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-media { border-radius: 14px; }
+  .lh-card-box[data-size="md"] .lh-card-media { border-radius: 10px; }
+  .lh-card-box[data-size="sm"] .lh-card-media { border-radius: 8px; }
+
+  .lh-card-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .lh-card-no-img {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    color: var(--lh-accent);
+    background: radial-gradient(circle at top left, rgba(255, 255, 255, 0.85), transparent);
+  }
+
+  /* 情報フッター（lg / md） */
+  .lh-card-foot {
+    background: rgba(255, 255, 255, 0.95);
+    border: 1.5px solid var(--lh-main);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-foot { border-radius: 12px; padding: 7px 9px; }
+  .lh-card-box[data-size="md"] .lh-card-foot { border-radius: 9px; padding: 5px 6px; gap: 2px; }
+
+  .lh-card-specs {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    font-weight: 800;
+    color: var(--lh-accent);
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-specs { font-size: 12px; }
+  .lh-card-box[data-size="md"] .lh-card-specs { font-size: 10px; }
+
+  .lh-card-specs span {
+    background: var(--lh-bg-start);
+    padding: 2px 6px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+
+  .lh-card-desc-line {
+    color: #4a4453;
+    line-height: 1.35;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-desc-line { font-size: 11px; }
+  .lh-card-box[data-size="md"] .lh-card-desc-line {
+    font-size: 9.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lh-card-flavor {
+    color: #6b6375;
+    font-style: italic;
+    line-height: 1.35;
+  }
+
+  .lh-card-box[data-size="lg"] .lh-card-flavor { font-size: 10.5px; }
+
+  /* =========================================================================
+     大表示モーダル
+     ========================================================================= */
+  .lh-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--lh-modal-backdrop);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+    padding: 20px;
+  }
+
+  .lh-modal-backdrop.is-open {
+    display: flex;
+  }
+
+  .lh-modal-panel {
+    background: #202436;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 20px;
+    padding: 20px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    max-width: 92vw;
+  }
+
+  .lh-modal-close {
+    align-self: flex-end;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    padding: 6px 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .demo-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 18px;
+    margin-bottom: 24px;
+  }
+
+  .demo-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .demo-controls button {
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: #272c42;
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+  }

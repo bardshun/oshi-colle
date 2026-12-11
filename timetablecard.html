@@ -7,6 +7,9 @@
   <!-- 必要に応じて common.js のパスを指定してください -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/common.js"></script>
+  <link rel="stylesheet" href="./livehouse-card-ui.css" />
+  <script src="./livehouse-card-ui.js"></script>
+
   <style>
     :root {
       --bg: #0f0d16;
@@ -336,7 +339,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.12 MASTER SYNC</span>
+      <span class="brand-badge">v4.13 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -835,27 +838,55 @@
       render();
     }
 
-    // [NEW] 現在のプレイヤーに初期スキルカード（規定枚数）を一括配布する
+    // [MODIFIED] 初期スキルカードを裏向きで配布し、直後にプログラム制御で表向きへ反転する
     function dealIntroSkills() {
       const info = state.introHandConfirm;
       if (!info || !info.active || info.skillsDealt) return;
       const p = state.players[info.playerIndex];
       info.skillsDealt = true;
-      console.log("[dealIntroSkills] スキル一括配布:", { player: p.name, count: p.skills.length });
+      info.skillsRevealed = false;
+      console.log("[dealIntroSkills] スキル一括配布（裏向き開始）:", { player: p.name, count: p.skills.length });
       render();
+
+      window.setTimeout(() => {
+        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
+        state.introHandConfirm.skillsRevealed = true;
+        p.skills.forEach((sk, idx) => {
+          const key = `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`;
+          if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
+            LivehouseCardUI.setFaceDownByKey(key, false, { animate: true });
+          }
+        });
+        render();
+      }, 180);
     }
 
-    // [NEW] 現在のプレイヤーに初期グループカード（規定枚数）を一括配布する
+
+    // [MODIFIED] 初期グループカードを裏向きで配布し、直後にプログラム制御で表向きへ反転する
     function dealIntroGroups() {
       const info = state.introHandConfirm;
       if (!info || !info.active || !info.skillsDealt || info.groupsDealt) return;
       const p = state.players[info.playerIndex];
       info.groupsDealt = true;
-      console.log("[dealIntroGroups] グループ一括配布:", { player: p.name, count: p.ownedGroups.length });
+      info.groupsRevealed = false;
+      console.log("[dealIntroGroups] グループ一括配布（裏向き開始）:", { player: p.name, count: p.ownedGroups.length });
       render();
+
+      window.setTimeout(() => {
+        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
+        state.introHandConfirm.groupsRevealed = true;
+        p.ownedGroups.forEach((grp, idx) => {
+          const key = `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`;
+          if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
+            LivehouseCardUI.setFaceDownByKey(key, false, { animate: true });
+          }
+        });
+        render();
+      }, 180);
     }
 
-    // [NEW] 山札から初期手札を1枚ずつ配る演出を進める
+
+    // [MODIFIED] 1枚ずつ配る進行を裏向き配布→プログラム反転に連動させる
     function dealNextIntroCard() {
       const info = state.introHandConfirm;
       if (!info || !info.active) return;
@@ -864,27 +895,65 @@
 
       if (info.dealtCount < totalCards) {
         info.dealtCount += 1;
+        if (info.dealtCount >= p.skills.length) info.skillsDealt = true;
+        if (info.dealtCount >= totalCards) {
+          info.groupsDealt = true;
+          info.doneDealt = true;
+        }
         console.log("[dealNextIntroCard] 配布進行:", { player: p.name, dealtCount: info.dealtCount, totalCards });
       }
-      if (info.dealtCount >= totalCards) {
-        info.doneDealt = true;
-      }
       render();
+
+      window.setTimeout(() => {
+        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
+        info.skillsRevealed = info.skillsDealt;
+        info.groupsRevealed = info.groupsDealt;
+        p.skills.forEach((sk, idx) => {
+          if (idx < info.dealtCount && typeof LivehouseCardUI !== "undefined") {
+            LivehouseCardUI.setFaceDownByKey(`intro_sk_${info.playerIndex}_${sk.instanceId || idx}`, false, { animate: true });
+          }
+        });
+        p.ownedGroups.forEach((grp, idx) => {
+          if (p.skills.length + idx < info.dealtCount && typeof LivehouseCardUI !== "undefined") {
+            LivehouseCardUI.setFaceDownByKey(`intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`, false, { animate: true });
+          }
+        });
+      }, 140);
     }
 
-    // [NEW] 山札配布演出を一括完了する
+
+    // [MODIFIED] 一括配布完了後にプログラムから表向きへ反転させる
     function skipIntroDealAnimation() {
       const info = state.introHandConfirm;
       if (!info || !info.active) return;
       const p = state.players[info.playerIndex];
       info.dealtCount = p.skills.length + p.ownedGroups.length;
+      info.skillsDealt = true;
+      info.groupsDealt = true;
       info.doneDealt = true;
       console.log("[skipIntroDealAnimation] 一括配布完了:", { player: p.name });
       render();
+
+      window.setTimeout(() => {
+        if (!state.introHandConfirm || !state.introHandConfirm.active) return;
+        info.skillsRevealed = true;
+        info.groupsRevealed = true;
+        p.skills.forEach((sk, idx) => {
+          if (typeof LivehouseCardUI !== "undefined") {
+            LivehouseCardUI.setFaceDownByKey(`intro_sk_${info.playerIndex}_${sk.instanceId || idx}`, false, { animate: true });
+          }
+        });
+        p.ownedGroups.forEach((grp, idx) => {
+          if (typeof LivehouseCardUI !== "undefined") {
+            LivehouseCardUI.setFaceDownByKey(`intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`, false, { animate: true });
+          }
+        });
+        render();
+      }, 160);
     }
 
-    // [MODIFIED] 現在のプレイヤーの配布＆確認を完了し、次プレイヤーまたは第1回公開競りへ進む
-        // [MODIFIED] 初期カード配布の完了時、次プレイヤーまたは第1回公開競りへ進める（P1表示の同期維持）
+
+    // [MODIFIED] 配布フラグと反転フラグを次プレイヤー用にリセットしつつ既存進行を維持
     function finishIntroHandCheck() {
       const info = state.introHandConfirm;
       if (!info || !info.active) return;
@@ -900,6 +969,10 @@
         info.playerIndex += 1;
         info.skillsDealt = false;
         info.groupsDealt = false;
+        info.skillsRevealed = false;
+        info.groupsRevealed = false;
+        info.dealtCount = 0;
+        info.doneDealt = false;
         state.activePlayer = info.playerIndex;
         state.passScreen = true;
         render();
@@ -911,6 +984,7 @@
       addLog("全員の初期カード配布が完了！第1回 公開競り（フェーズ3）を開始します。");
       nextPass(0, 3);
     }
+
 
 
     // =========================================================================
@@ -2023,13 +2097,64 @@ function runLivePerformance() {
     // =========================================================================
     // 描画（Render）
     // =========================================================================
-    // [MODIFIED] 「スキルを配る」→「グループを配る」の2段階で1回ずつ規定枚数を配る画面
+    // [MODIFIED] LivehouseCardUI を使ってスキル・グループカードを裏向き配布→表向き反転で描画
     function renderIntroHandScreen() {
       const info = state.introHandConfirm;
       const p = state.players[info.playerIndex];
       const skillCount = p.skills.length;
       const groupCount = p.ownedGroups.length;
       const allDone = info.skillsDealt && info.groupsDealt;
+      const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+
+      const skillsHtml = !info.skillsDealt
+        ? `<div class="muted" style="font-size:0.85rem;">「スキルカードを配る」を押すと${skillCount}枚が裏向きで配られ、表向きに反転します。</div>`
+        : p.skills.map((sk, idx) => {
+            const key = `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`;
+            const faceDown = !info.skillsRevealed;
+            if (canUseCardUi) {
+              return LivehouseCardUI.renderCard({
+                cardType: "skill",
+                data: sk,
+                size: "md",
+                stateKey: key,
+                isFaceDown: faceDown
+              });
+            }
+            return `
+              <div class="item-card">
+                <strong>⚡ ${sk.name}</strong>
+                <div class="muted" style="font-size:0.8rem;">競り即時：${sk.instantDesc}</div>
+                <div class="muted" style="font-size:0.8rem;">推し付与：${sk.idolAttachDesc}</div>
+                <div class="muted" style="font-size:0.8rem;">枠付与：${sk.slotAttachDesc}</div>
+              </div>
+            `;
+          }).join("");
+
+      const groupsHtml = !info.groupsDealt
+        ? `<div class="muted" style="font-size:0.85rem;">${info.skillsDealt ? `「グループカードを配る」を押すと${groupCount}枚が裏向きで配られ、表向きに反転します。` : "先にスキルカードを配ってください。"}</div>`
+        : p.ownedGroups.map((grp, idx) => {
+            const key = `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`;
+            const faceDown = !info.groupsRevealed;
+            if (canUseCardUi) {
+              return LivehouseCardUI.renderCard({
+                cardType: "group",
+                data: grp,
+                size: "md",
+                stateKey: key,
+                isFaceDown: faceDown
+              });
+            }
+            return `
+              <div class="item-card">
+                ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+                <div style="display:flex; justify-content:space-between; gap:6px;">
+                  <strong>${grp.name}</strong>
+                  <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                </div>
+                <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（推し+${grp.oshiBonus}）</div>
+              </div>
+            `;
+          }).join("");
 
       return `
         <div class="card">
@@ -2052,34 +2177,14 @@ function runLivePerformance() {
             ⚡ 初期スキルカード ${info.skillsDealt ? `（${skillCount}枚 配布済）` : "（未配布）"}
           </h3>
           <div class="grid-cards" style="margin-bottom:16px;">
-            ${!info.skillsDealt
-              ? `<div class="muted" style="font-size:0.85rem;">「スキルカードを配る」を押すと${skillCount}枚が配られます。</div>`
-              : p.skills.map((sk) => `
-                  <div class="item-card">
-                    <strong>⚡ ${sk.name}</strong>
-                    <div class="muted" style="font-size:0.8rem;">競り即時：${sk.instantDesc}</div>
-                    <div class="muted" style="font-size:0.8rem;">推し付与：${sk.idolAttachDesc}</div>
-                    <div class="muted" style="font-size:0.8rem;">枠付与：${sk.slotAttachDesc}</div>
-                  </div>
-                `).join("")}
+            ${skillsHtml}
           </div>
 
           <h3 class="card-title" style="margin-bottom:8px;">
             🎤 初期グループカード ${info.groupsDealt ? `（${groupCount}枚 配布済）` : "（未配布）"}
           </h3>
           <div class="grid-cards">
-            ${!info.groupsDealt
-              ? `<div class="muted" style="font-size:0.85rem;">${info.skillsDealt ? `「グループカードを配る」を押すと${groupCount}枚が配られます。` : "先にスキルカードを配ってください。"}</div>`
-              : p.ownedGroups.map((grp) => `
-                  <div class="item-card">
-                    ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
-                    <div style="display:flex; justify-content:space-between; gap:6px;">
-                      <strong>${grp.name}</strong>
-                      <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-                    </div>
-                    <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（推し+${grp.oshiBonus}）</div>
-                  </div>
-                `).join("")}
+            ${groupsHtml}
           </div>
           ${allDone ? `<div class="ok" style="margin-top:12px; font-size:0.85rem;">✅ 初期カードの配布が完了しました。手札を確認して次へ進んでください。</div>` : ""}
         </div>
@@ -2087,106 +2192,104 @@ function runLivePerformance() {
     }
 
 
-    // [MODIFIED] 初期手札確認ステップ（introHandConfirm）および1枠ずつのライブ公開分岐に対応
-        // [MODIFIED] 初期カード配布ステップ中は introHandConfirm.playerIndex を基準にパス＆スルーと画面を描画
-// [MODIFIED] フェーズ3で state.auctionDuel 進行中は renderAuctionDuel() を描画するよう追加
-function render() {
-  const app = document.getElementById("app");
+    // [MODIFIED] フェーズ3で state.auctionDuel 進行中は renderAuctionDuel() を描画するよう追加
+    function render() {
+      const app = document.getElementById("app");
 
-  if (screen === "title") {
-    app.innerHTML = renderTitleScreen();
-    return;
-  }
+      if (screen === "title") {
+        app.innerHTML = renderTitleScreen();
+        return;
+      }
 
-  if (screen === "setup") {
-    app.innerHTML = renderSetupScreen();
-    return;
-  }
+      if (screen === "setup") {
+        app.innerHTML = renderSetupScreen();
+        return;
+      }
 
-  const phaseNames = state.isSoloMode
-    ? ["1. 推し厳選", "2. (スキップ)", "3. (スキップ)", "4. タイテ試算", "5. スコア結果"]
-    : ["1. 推し厳選", "2. 初期カード配布", "3. 公開競り", "4. タイテ＆アタッチ", "5. ライブ開演・結果"];
+      const phaseNames = state.isSoloMode
+        ? ["1. 推し厳選", "2. (スキップ)", "3. (スキップ)", "4. タイテ試算", "5. スコア結果"]
+        : ["1. 推し厳選", "2. 初期カード配布", "3. 公開競り", "4. タイテ＆アタッチ", "5. ライブ開演・結果"];
 
-  const phaseBarHtml = `
-    <div class="phase-bar">
-      ${phaseNames.map((label, idx) => {
-        const pNum = idx + 1;
-        const cls = pNum === state.phase ? "current" : pNum < state.phase ? "done" : "";
-        return `<div class="phase-step ${cls}">${label}</div>`;
-      }).join("")}
-    </div>
-  `;
-
-  const commonStageHtml = `
-    <div class="two-col">
-      <div class="card">
-        <div class="card-header">
-          <span class="tag">本日のトレンド（共通）</span>
-          <span class="muted">テーマ</span>
+      const phaseBarHtml = `
+        <div class="phase-bar">
+          ${phaseNames.map((label, idx) => {
+            const pNum = idx + 1;
+            const cls = pNum === state.phase ? "current" : pNum < state.phase ? "done" : "";
+            return `<div class="phase-step ${cls}">${label}</div>`;
+          }).join("")}
         </div>
-        <h2 class="card-title" style="margin-bottom:4px;">${state.trend.name}</h2>
-        <div>${state.trend.desc}</div>
-      </div>
+      `;
 
-      <div class="card">
-        <div class="card-header">
-          <span class="tag">本日のハコ（共通・${state.venue.size}箱）</span>
-          <span class="muted">規模一致でダイス3個 / 1隣2個 / 2離れ1個</span>
-        </div>
-        <h2 class="card-title" style="margin-bottom:4px;">${state.venue.name}</h2>
-        <div class="status-strip" style="margin-top:8px;">
-          <div>最大枠：<strong>${state.venue.maxSlots}枠</strong></div>
-          <div>総予算：<strong>${state.venue.budget}pt</strong></div>
-          <div>満足度上限：<strong>なし（青天井）</strong></div>
-        </div>
-      </div>
-    </div>
-  `;
+      const commonStageHtml = `
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <span class="tag">本日のトレンド（共通）</span>
+              <span class="muted">テーマ</span>
+            </div>
+            <h2 class="card-title" style="margin-bottom:4px;">${state.trend.name}</h2>
+            <div>${state.trend.desc}</div>
+          </div>
 
-  let bodyHtml = "";
-  if (state.passScreen && state.phase < 5) {
-    const isIntroHandTurn = Boolean(state.introHandConfirm && state.introHandConfirm.active);
-    const targetPlayerIdx = isIntroHandTurn ? state.introHandConfirm.playerIndex : state.activePlayer;
-    state.activePlayer = targetPlayerIdx;
-    const nextP = state.players[targetPlayerIdx];
-    const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
-    bodyHtml = `
-      <div class="pass-screen">
-        <p class="muted">${isIntroHandTurn ? "初期カード配布・パス＆スルー画面" : isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
-        <h2>次は <strong>${nextP.name}</strong> の番です</h2>
-        <p class="muted">他のプレイヤーは画面を見ないようご注意ください。</p>
-        <button class="primary" onclick="confirmPass()">${nextP.name} の手番を開始する</button>
-      </div>
-    `;
-  } else if (state.introHandConfirm && state.introHandConfirm.active && state.phase === 2) {
-    bodyHtml = renderIntroHandScreen();
-  } else if (state.phase === 1) {
-    bodyHtml = renderPhase1();
-  } else if (state.phase === 2) {
-    bodyHtml = renderIntroHandScreen();
-  } else if (state.phase === 3) {
-    if (state.auctionDuel) {
-      bodyHtml = renderAuctionDuel();
-    } else {
-      bodyHtml = state.loserPickQueue.length > 0 ? renderAuctionLoserPick() : renderPhase3();
+          <div class="card">
+            <div class="card-header">
+              <span class="tag">本日のハコ（共通・${state.venue.size}箱）</span>
+              <span class="muted">規模一致でダイス3個 / 1隣2個 / 2離れ1個</span>
+            </div>
+            <h2 class="card-title" style="margin-bottom:4px;">${state.venue.name}</h2>
+            <div class="status-strip" style="margin-top:8px;">
+              <div>最大枠：<strong>${state.venue.maxSlots}枠</strong></div>
+              <div>総予算：<strong>${state.venue.budget}pt</strong></div>
+              <div>満足度上限：<strong>なし（青天井）</strong></div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      let bodyHtml = "";
+      if (state.passScreen && state.phase < 5) {
+        const isIntroHandTurn = Boolean(state.introHandConfirm && state.introHandConfirm.active);
+        const targetPlayerIdx = isIntroHandTurn ? state.introHandConfirm.playerIndex : state.activePlayer;
+        state.activePlayer = targetPlayerIdx;
+        const nextP = state.players[targetPlayerIdx];
+        const isLoserTurn = state.phase === 3 && state.loserPickQueue.includes(nextP.id);
+        bodyHtml = `
+          <div class="pass-screen">
+            <p class="muted">${isIntroHandTurn ? "初期カード配布・パス＆スルー画面" : isLoserTurn ? "競り負けフォロー・パス＆スルー画面" : "1台端末パス＆スルー画面"}</p>
+            <h2>次は <strong>${nextP.name}</strong> の番です</h2>
+            <p class="muted">他のプレイヤーは画面を見ないようご注意ください。</p>
+            <button class="primary" onclick="confirmPass()">${nextP.name} の手番を開始する</button>
+          </div>
+        `;
+      } else if (state.introHandConfirm && state.introHandConfirm.active && state.phase === 2) {
+        bodyHtml = renderIntroHandScreen();
+      } else if (state.phase === 1) {
+        bodyHtml = renderPhase1();
+      } else if (state.phase === 2) {
+        bodyHtml = renderIntroHandScreen();
+      } else if (state.phase === 3) {
+        if (state.auctionDuel) {
+          bodyHtml = renderAuctionDuel();
+        } else {
+          bodyHtml = state.loserPickQueue.length > 0 ? renderAuctionLoserPick() : renderPhase3();
+        }
+      } else if (state.phase === 4) {
+        bodyHtml = renderPhase4();
+      } else if (state.phase === 5) {
+        bodyHtml = renderPhase5();
+      }
+
+      const logHtml = `
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom:8px;">📜 進行ログ</h3>
+          <div class="log-box">
+            ${state.logs.map((l) => `<div>${l}</div>`).join("")}
+          </div>
+        </div>
+      `;
+
+      app.innerHTML = phaseBarHtml + commonStageHtml + bodyHtml + logHtml;
     }
-  } else if (state.phase === 4) {
-    bodyHtml = renderPhase4();
-  } else if (state.phase === 5) {
-    bodyHtml = renderPhase5();
-  }
-
-  const logHtml = `
-    <div class="card">
-      <h3 class="card-title" style="margin-bottom:8px;">📜 進行ログ</h3>
-      <div class="log-box">
-        ${state.logs.map((l) => `<div>${l}</div>`).join("")}
-      </div>
-    </div>
-  `;
-
-  app.innerHTML = phaseBarHtml + commonStageHtml + bodyHtml + logHtml;
-}
 
 
 
