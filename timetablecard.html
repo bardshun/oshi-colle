@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.17 MASTER SYNC</span>
+      <span class="brand-badge">v4.18 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -3415,6 +3415,13 @@ function finishTimetablePlayer() {
       `;
     }
     render();
+window.addEventListener("beforeunload", (event) => {
+  // 例：将来タイトル画面だけ除外したい場合はここに条件を追加
+  // if (state?.phase === 0) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+
   </script>
 </body>
 </html>
