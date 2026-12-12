@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.16 MASTER SYNC</span>
+      <span class="brand-badge">v4.17 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1817,10 +1817,10 @@ function finishTimetablePlayer() {
     // フェーズ5：ライブ開演
     // =========================================================================
 
-    // [NEW] 現在の枠カードをプログラム制御で表向きへ反転し、ダイス回転を開始する
+    // [MODIFIED] 一度裏向き（isFaceDown: true）で描画されたカードを、プログラム制御で表向きへ反転しつつダイス回転を開始
     function revealCurrentSlotAndStartDice() {
       const rev = state?.liveReveal;
-      if (!rev || rev.finishedAll || rev.penaltyStage !== "none") return;
+      if (!rev || rev.finishedAll || rev.penaltyStage !== "none" || rev.awaitingNextRound) return;
 
       const currentP = state.players[rev.playerIdx];
       const currentSlot = currentP?.result?.slotDetails?.[rev.slotRound];
@@ -1833,14 +1833,33 @@ function finishTimetablePlayer() {
       rev.isSpinning = true;
       rev.spinFaces = Array.from({ length: currentSlot.diceCount || 1 }, () => rollDie());
 
-      if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
-        window.setTimeout(() => {
+      window.setTimeout(() => {
+        if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
           LivehouseCardUI.setFaceDownByKey(slotKey, false, { animate: true });
-        }, 30);
-      }
-      startDiceSpinTicker();
+        }
+        startDiceSpinTicker();
+      }, 120);
     }
 
+    // [NEW] 案内画面から現在の枠（rev.slotRound）の発表を開始する
+    function startNextLiveSlotRound() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.finishedAll) return;
+
+      rev.awaitingNextRound = false;
+      rev.playerIdx = 0;
+      const firstP = state.players[0];
+      const firstSlot = firstP?.result?.slotDetails?.[rev.slotRound];
+      rev.isSpinning = Boolean(firstSlot);
+      rev.spinFaces = Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie());
+
+      addLog(`第${rev.slotRound + 1}枠のライブ発表を開始します！`);
+      render();
+      if (firstSlot) {
+        revealCurrentSlotAndStartDice();
+      }
+      if (rev.autoMode) scheduleAutoAdvance();
+    }
     // [MODIFIED] ライブ枠ダイスおよびペナルティダイスの回転更新
     function startDiceSpinTicker() {
       stopDiceSpinTicker();
@@ -1967,10 +1986,15 @@ function finishTimetablePlayer() {
       render();
     }
 
-    // [MODIFIED] 次プレイヤー・次枠へ進む際に裏向き→表向き反転と同時にダイス回転を開始
+    // [MODIFIED] 枠ごとの案内を挟みつつ、プレイヤー切り替え時も裏向き→表向き反転を行う
     function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll) return;
+
+      if (rev.awaitingNextRound) {
+        startNextLiveSlotRound();
+        return;
+      }
 
       if (rev.isSpinning) {
         stopCurrentSlotDice();
@@ -1985,11 +2009,6 @@ function finishTimetablePlayer() {
         const nextSlot = nextP.result.slotDetails[rev.slotRound];
         rev.isSpinning = Boolean(nextSlot);
         rev.spinFaces = Array.from({ length: nextSlot?.diceCount || 1 }, () => rollDie());
-        console.log("[advanceLiveRevealStep] 同枠・次プレイヤー:", {
-          slotRound: rev.slotRound + 1,
-          nextPlayer: nextP.name,
-          hasSlot: Boolean(nextSlot)
-        });
         render();
         if (nextSlot) {
           revealCurrentSlotAndStartDice();
@@ -1999,19 +2018,13 @@ function finishTimetablePlayer() {
       }
 
       if (rev.slotRound + 1 < maxSlots) {
+        stopDiceSpinTicker();
         rev.slotRound += 1;
         rev.playerIdx = 0;
-        const firstP = state.players[0];
-        const firstSlot = firstP.result.slotDetails[rev.slotRound];
-        rev.isSpinning = Boolean(firstSlot);
-        rev.spinFaces = Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie());
-        addLog(`第${rev.slotRound + 1}枠のサイコロ公開へ進みます。`);
-        console.log("[advanceLiveRevealStep] 次の枠へ進行:", { nextSlotRound: rev.slotRound + 1 });
+        rev.isSpinning = false;
+        rev.awaitingNextRound = true;
+        addLog(`第${rev.slotRound}枠が完了しました。次は第${rev.slotRound + 1}枠へ進みます。`);
         render();
-        if (firstSlot) {
-          revealCurrentSlotAndStartDice();
-        }
-        if (rev.autoMode) scheduleAutoAdvance();
         return;
       }
 
@@ -2024,7 +2037,6 @@ function finishTimetablePlayer() {
         state.autoPlayTimer = null;
       }
       addLog(`全枠の公開完了！まずは ${state.players[0].name} のペナルティダイスを止めて確定してください。`);
-      console.log("[advanceLiveRevealStep] ペナルティダイス回転開始（一人ずつ）");
       render();
     }
 
@@ -2255,12 +2267,14 @@ function finishTimetablePlayer() {
       });
 
       const firstSlot = state.players[0]?.result?.slotDetails?.[0];
+      // [MODIFIED] runLivePerformance 末尾：最初は第1枠の案内画面からスタート
       state.liveReveal = {
         slotRound: 0,
         playerIdx: 0,
         revealedByPlayer,
-        isSpinning: Boolean(firstSlot),
-        spinFaces: Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie()),
+        isSpinning: false,
+        spinFaces: [rollDie()],
+        awaitingNextRound: true,
         penaltyStage: "none",
         penaltyPlayerIdx: 0,
         confirmedPenalties: {},
@@ -2271,8 +2285,9 @@ function finishTimetablePlayer() {
 
       state.phase = 5;
       state.passScreen = false;
-      addLog("ライブ開演！第1枠から裏向きカードを反転しつつサイコロを回します。");
+      addLog("ライブ開演準備完了！「第1枠の発表へ進む」を押して開演してください。");
       render();
+
       if (firstSlot) {
         revealCurrentSlotAndStartDice();
       }
@@ -3210,8 +3225,9 @@ function finishTimetablePlayer() {
             ${currentSlot ? `
               <div class="item-card" style="padding:16px; margin-bottom:16px; border-color:var(--accent); display:flex; flex-wrap:wrap; gap:18px; align-items:center;">
                 <div>
-                  ${renderSlotCard(currentSlot, "lg", `p5_active_slot_${rev.slotRound}_${currentP.id}`, false)}
+                  ${renderSlotCard(currentSlot, "lg", `p5_active_slot_${rev.slotRound}_${currentP.id}`, true)}
                 </div>
+
                 <div style="flex:1; min-width:240px; display:flex; flex-direction:column; gap:10px;">
                   <div>
                     <span class="tag">第${rev.slotRound + 1}枠 / ${currentSlot.diceCount}個ダイス</span>
