@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.19 MASTER SYNC</span>
+      <span class="brand-badge">v4.20 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -3436,14 +3436,25 @@ function finishTimetablePlayer() {
       `;
     }
 
-    // [NEW] 現在の画面状態で手持ち確認モーダルを開けるか判定
+    // [MODIFIED] 配布前・受け取り前のフェーズでは手持ちモーダルを開けないように制御
     function canOpenHandModal() {
       if (!state || !Array.isArray(state.players) || state.players.length === 0) return false;
       if (state.passScreen) return false;
-      if (state.phase === 0 || state.phase === 5) return false;
+      if (state.phase === 0 || state.phase === 1 || state.phase === 5) return false;
       if (state.phase === 3 && state.auctionDuel) return false;
+
       const idx = getHandModalTargetPlayerIndex();
-      return Boolean(state.players[idx]);
+      const targetP = state.players[idx];
+      if (!targetP) return false;
+
+      // フェーズ2（初期カード配布）は、配布操作が行われるまで手持ち確認を無効化
+      if (state.phase === 2 && state.introHandConfirm && state.introHandConfirm.active) {
+        const info = state.introHandConfirm;
+        const hasAnyDealt = Boolean(info.skillsDealt || info.groupsDealt || (info.dealtCount && info.dealtCount > 0));
+        if (!hasAnyDealt) return false;
+      }
+
+      return true;
     }
 
     // [NEW] 対象プレイヤーindexを特定（競り負けフォロー中はキュー先頭を優先）
@@ -3487,7 +3498,7 @@ function finishTimetablePlayer() {
       `;
     }
 
-    // [NEW] 手持ちカード（推し・グループ・スキル）をモーダル表示
+    // [MODIFIED] モーダル表示時も、未配布のカード（フェーズ2配布前など）は表示しない
     function openHandModal() {
       if (!canOpenHandModal()) return;
       const p = state.players[getHandModalTargetPlayerIndex()];
@@ -3498,9 +3509,16 @@ function finishTimetablePlayer() {
       if (!backdrop || !content) return;
 
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+      const isIntroPhase = state.phase === 2 && state.introHandConfirm && state.introHandConfirm.active;
+      const info = isIntroPhase ? state.introHandConfirm : null;
+
       const oshiIdols = (p.oshis || []).map((o) => o.idol).filter(Boolean);
-      const groups = p.ownedGroups || [];
-      const skills = p.skills || [];
+      const groups = isIntroPhase
+        ? (info.groupsDealt ? (p.ownedGroups || []) : [])
+        : (p.ownedGroups || []);
+      const skills = isIntroPhase
+        ? (info.skillsDealt ? (p.skills || []) : [])
+        : (p.skills || []);
 
       const buildCardsRow = (title, list, cardType, prefix, emptyLabel) => `
         <div style="margin-bottom:14px;">
@@ -3526,13 +3544,14 @@ function finishTimetablePlayer() {
         <div style="max-width:780px; max-height:78vh; overflow:auto; padding-right:4px;">
           <h3 style="margin:0 0 12px;">${p.name} の手持ちカード</h3>
           ${buildCardsRow("💖 推しメンカード", oshiIdols, "idol", "oshi", "推しメンなし")}
-          ${buildCardsRow("🎤 所持グループカード", groups, "group", "grp", "所持グループなし")}
-          ${buildCardsRow("⚡ 手札スキルカード", skills, "skill", "sk", "手札スキルなし")}
+          ${buildCardsRow("🎤 所持グループカード", groups, "group", "grp", "まだ受け取っていません")}
+          ${buildCardsRow("⚡ 手札スキルカード", skills, "skill", "sk", "まだ受け取っていません")}
         </div>
       `;
       backdrop.dataset.modalMode = "hand";
       backdrop.classList.add("is-open");
     }
+
 
 
     window.addEventListener("beforeunload", (event) => {
