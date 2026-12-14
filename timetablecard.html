@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.23 MASTER SYNC</span>
+      <span class="brand-badge">v4.24 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1317,25 +1317,34 @@
     }
 
 
-    // [MODIFIED] 回転するサイコロ表示と対象グループカード（LivehouseCardUI）を組み込んだ対決画面
+    // [MODIFIED] 競り被りサイコロ対決画面（対象グループカード表示・スキル補正反映・回転制御を維持）
     function renderAuctionDuel() {
-      const duelState = state.auctionDuel;
+      const duelState = state?.auctionDuel;
       if (!duelState) {
         stopAuctionDuelSpinTimer();
         return renderPhase3();
       }
-      const duel = duelState.queue[duelState.currentIndex];
-      if (!duel) {
+
+      const duel = duelState.queue?.[duelState.currentIndex];
+      if (!duel || !Array.isArray(duel.contenders) || duel.contenders.length === 0) {
         stopAuctionDuelSpinTimer();
         return renderPhase3();
       }
 
-      if (!duel.spinFaces) duel.spinFaces = {};
+      if (!duel.spinFaces || typeof duel.spinFaces !== "object") {
+        duel.spinFaces = {};
+      }
+      if (!duel.rolls || typeof duel.rolls !== "object") {
+        duel.rolls = {};
+      }
+
       duel.contenders.forEach((c) => {
-        if (!duel.spinFaces[c.id]) duel.spinFaces[c.id] = rollDie();
+        if (!duel.spinFaces[c.id]) {
+          duel.spinFaces[c.id] = rollDie();
+        }
       });
 
-      const allRolled = duel.contenders.every((c) => Boolean(duel.rolls?.[c.id]));
+      const allRolled = duel.contenders.every((c) => Boolean(duel.rolls[c.id]));
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
 
       window.setTimeout(() => ensureAuctionDuelSpinning(duel), 0);
@@ -1371,8 +1380,12 @@
 
           <div class="grid-cards" style="margin-bottom:16px;">
             ${duel.contenders.map((c) => {
-              const r = duel.rolls?.[c.id];
+              const r = duel.rolls[c.id];
               const spinningVal = duel.spinFaces[c.id] || 1;
+              const bonusText = r && r.instantBonus
+                ? ` ＋ スキル <strong>${r.instantBonus > 0 ? `+${r.instantBonus}` : r.instantBonus}</strong>`
+                : "";
+
               return `
                 <div class="item-card ${r ? "selected" : ""}">
                   <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -1381,7 +1394,7 @@
                   </div>
                   <div style="font-size:1.15rem; margin:8px 0;">
                     ${r
-                      ? `🎲 確定出目 <strong>${r.die}</strong>${r.instantBonus ? ` ＋ スキル <strong>+${r.instantBonus}</strong>` : ""} ＝ <strong>${r.total}</strong>`
+                      ? `🎲 確定出目 <strong>${r.die}</strong>${bonusText} ＝ <strong>${r.total}</strong>`
                       : `🎲 回転中：<strong data-duel-spin-face="${c.id}">${spinningVal}</strong>`}
                   </div>
                   <button class="primary" ${r ? "disabled" : ""} onclick="rollAuctionDuelPlayer(${c.id})">
@@ -2845,8 +2858,7 @@ function finishTimetablePlayer() {
       `;
     }
 
-    // [MODIFIED] 競り候補・手札スキルは大カード（lg）、確認用の手持ちグループは中カード（md）で描画
-    // [MODIFIED] 競り画面に手持ち推しカード（中サイズ）を追加し、カード外枠（.item-card）をカード幅に合わせて横並び数を増加
+    // [MODIFIED] 手持ち一覧を削除し、即時スキルを中カード表示＋宣言キャンセル対応に変更
     function renderPhase3() {
       stopAuctionDuelSpinTimer();
 
@@ -2854,7 +2866,6 @@ function finishTimetablePlayer() {
       const usedCost = getUsedCost(p);
       const remBudget = p.venue.budget - usedCost;
       const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
-      const oshiIdols = (p.oshis || []).map((o) => o.idol).filter(Boolean);
       const activeInstantBonus = (p.skills || [])
         .filter((sk) => sk.usedInstant)
         .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
@@ -2914,53 +2925,7 @@ function finishTimetablePlayer() {
             }).join("")}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">手持ち推しカード（確認用・${oshiIdols.length}枚）</h3>
-          <div style="${compactWrapStyle} margin-bottom:20px;">
-            ${oshiIdols.length === 0
-              ? `<div class="muted" style="font-size:0.85rem;">現在選択している推しカードはありません。</div>`
-              : oshiIdols.map((idol, idx) => {
-                  const hasGroup = p.ownedGroups.some((g) => String(g.id) === String(idol.groupId));
-                  return `
-                    <div class="item-card" style="${compactCardBoxStyle}">
-                      ${canUseCardUi
-                        ? LivehouseCardUI.renderCard({
-                            cardType: "idol",
-                            data: idol,
-                            size: "md",
-                            stateKey: `p3_oshi_${p.id}_${idol.id || idx}_${idx}`,
-                            isFaceDown: false
-                          })
-                        : `<div><strong>${idol.name}</strong></div>`}
-                      ${hasGroup ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎤 所属所持中</span>` : ""}
-                    </div>
-                  `;
-                }).join("")}
-          </div>
-
-          <h3 class="card-title" style="margin-bottom:8px;">手持ちグループカード（確認用・${p.ownedGroups.length}枚）</h3>
-          <div style="${compactWrapStyle} margin-bottom:20px;">
-            ${p.ownedGroups.length === 0
-              ? `<div class="muted" style="font-size:0.85rem;">現在所持しているグループカードはありません。</div>`
-              : p.ownedGroups.map((grp, idx) => {
-                  const isOshi = oshiGroupIds.has(String(grp.id));
-                  return `
-                    <div class="item-card" style="${compactCardBoxStyle}">
-                      ${canUseCardUi
-                        ? LivehouseCardUI.renderCard({
-                            cardType: "group",
-                            data: grp,
-                            size: "md",
-                            stateKey: `p3_owned_${p.id}_${grp.id}_${idx}`,
-                            isFaceDown: false
-                          })
-                        : `<div><strong>${grp.name}</strong>（コスト${grp.cost} / [${grp.size}]）</div>`}
-                      ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し対象</span>` : ""}
-                    </div>
-                  `;
-                }).join("")}
-          </div>
-
-          <h3 class="card-title" style="margin-bottom:8px;">手札の即時スキル（この競り中に宣言可能）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">手札の即時スキル（この競り中に宣言・キャンセル可能）</h3>
           <div style="${compactWrapStyle}">
             ${p.skills.map((sk, idx) => {
               const desc = typeof getSkillDescriptions === "function"
@@ -2972,7 +2937,7 @@ function finishTimetablePlayer() {
                     ? LivehouseCardUI.renderCard({
                         cardType: "skill",
                         data: sk,
-                        size: "lg",
+                        size: "md",
                         stateKey: `p3_skill_${p.id}_${sk.instanceId || idx}`,
                         isFaceDown: false
                       })
@@ -2982,8 +2947,14 @@ function finishTimetablePlayer() {
                         <div class="muted" style="font-size:0.82rem;">競り効果：${desc.instantText}</div>
                       </div>
                     `}
-                  <button ${sk.usedInstant ? "disabled" : ""} onclick="useInstantSkill('${sk.instanceId}')">
-                    ${sk.usedInstant ? "宣言済み" : "即時スキルを宣言"}
+                  ${sk.usedInstant
+                    ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">✓ 宣言中</span>`
+                    : ""}
+                  <button
+                    class="${sk.usedInstant ? "" : "primary"}"
+                    onclick="useInstantSkill('${sk.instanceId}')"
+                  >
+                    ${sk.usedInstant ? "宣言をキャンセル" : "即時スキルを宣言"}
                   </button>
                 </div>
               `;
