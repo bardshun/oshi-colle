@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.21 MASTER SYNC</span>
+      <span class="brand-badge">v4.22 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1897,6 +1897,57 @@ function finishTimetablePlayer() {
     }
 
 
+    // [NEW] ペナルティダイスを振る必要があるプレイヤーか判定
+    function hasPenaltyForPlayer(player) {
+      const r = player?.result;
+      if (!r) return false;
+      const diffCost = Number(r.diffCost) || 0;
+      const penalty = Number(r.penalty);
+      if (diffCost <= 0) return false;
+      if (!Number.isNaN(penalty) && penalty === 0) return false;
+      return true;
+    }
+
+    // [NEW] startIndex 以降でペナルティ対象プレイヤーを順に処理し、対象者が見つかれば true、全員スキップ完了なら false を返す
+    function moveToNextPenaltyPlayerOrFinish(rev, startIndex) {
+      if (!rev.confirmedPenalties || typeof rev.confirmedPenalties !== "object") {
+        rev.confirmedPenalties = {};
+      }
+
+      let idx = Math.max(0, startIndex);
+      while (idx < state.players.length) {
+        const candidate = state.players[idx];
+        if (hasPenaltyForPlayer(candidate)) {
+          rev.penaltyPlayerIdx = idx;
+          rev.penaltyStage = "spinning";
+          rev.penaltySpinFace = rollDie();
+          console.log("[moveToNextPenaltyPlayerOrFinish] 次プレイヤーのペナルティダイスへ:", {
+            nextPlayer: candidate.name
+          });
+          return true;
+        }
+
+        if (candidate?.result) {
+          const r = candidate.result;
+          r.penaltyDie = 0;
+          r.penalty = 0;
+          r.finalScore = r.grossScore ?? r.finalScore ?? 0;
+          rev.confirmedPenalties[candidate.id] = {
+            penaltyDie: 0,
+            penalty: 0,
+            finalScore: r.finalScore
+          };
+          addLog(`${candidate.name} はペナルティ対象外のためダイスをスキップしました。`);
+        }
+        idx += 1;
+      }
+
+      rev.penaltyPlayerIdx = state.players.length;
+      rev.penaltyStage = "none";
+      rev.finishedAll = true;
+      return false;
+    }
+
     // [MODIFIED] 現在のプレイヤーのペナルティダイスを停止・確定する
     function stopPenaltyDice() {
       const rev = state?.liveReveal;
@@ -1922,29 +1973,21 @@ function finishTimetablePlayer() {
       render();
     }
 
-    // [MODIFIED] 次のプレイヤーのペナルティダイスへ進むか、全員確定後に最終結果へ進む
+    // [MODIFIED] ペナルティ不要プレイヤーをスキップしつつ次の対象者へ進むか、全員確定後に最終結果へ進む
     function finishPenaltyReveal() {
       const rev = state?.liveReveal;
       if (!rev || rev.penaltyStage !== "stopped") return;
 
-      if (rev.penaltyPlayerIdx + 1 < state.players.length) {
-        rev.penaltyPlayerIdx += 1;
-        rev.penaltyStage = "spinning";
-        rev.penaltySpinFace = rollDie();
-        console.log("[finishPenaltyReveal] 次プレイヤーのペナルティダイスへ:", {
-          nextPlayer: state.players[rev.penaltyPlayerIdx].name
-        });
+      const hasNextTarget = moveToNextPenaltyPlayerOrFinish(rev, rev.penaltyPlayerIdx + 1);
+      if (hasNextTarget) {
         render();
         return;
       }
 
-      rev.penaltyStage = "done";
-      rev.finishedAll = true;
-      rev.isSpinning = false;
-      stopDiceSpinTicker();
-      addLog("全員のペナルティダイス確定完了！最終スコア＆手札公開を表示しました。");
+      // 全員完了時の既存処理が続く場合はそのまま render() を呼ぶ形に合わせる
       render();
     }
+
 
     // [NEW] サイコロ回転タイマーおよび自動送りタイマーを解除
     function stopDiceSpinTicker() {
@@ -1985,6 +2028,63 @@ function finishTimetablePlayer() {
       }
       render();
     }
+
+    // [NEW] プレイヤーにペナルティダイスを振る必要があるか判定
+    function playerNeedsPenaltyDice(player) {
+      const r = player?.result;
+      if (!r) return false;
+      const diffCost = Number(r.diffCost) || 0;
+      return diffCost > 0;
+    }
+
+    // [NEW] startIndex 以降でペナルティダイスが必要な最初のプレイヤー index を返す（なければ -1）
+    function findNextPenaltyPlayerIndex(players, startIndex = 0) {
+      if (!Array.isArray(players)) return -1;
+      for (let i = Math.max(0, startIndex); i < players.length; i += 1) {
+        if (playerNeedsPenaltyDice(players[i])) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    // [NEW] ペナルティ不要プレイヤーを確定済み扱いにしつつ、次の対象プレイヤーへ進める（全員不要なら true を返す）
+    function advanceToNextPenaltyOrFinish(rev) {
+      if (!rev) return true;
+      if (!rev.confirmedPenalties || typeof rev.confirmedPenalties !== "object") {
+        rev.confirmedPenalties = {};
+      }
+
+      let cursor = Number.isInteger(rev.penaltyPlayerIdx) ? rev.penaltyPlayerIdx : 0;
+
+      while (cursor < state.players.length) {
+        const p = state.players[cursor];
+        if (playerNeedsPenaltyDice(p)) {
+          rev.penaltyStage = "spinning";
+          rev.penaltyPlayerIdx = cursor;
+          rev.penaltySpinFace = rollDie();
+          return false;
+        }
+
+        if (p && p.result) {
+          p.result.penaltyDie = 0;
+          p.result.penalty = 0;
+          p.result.finalScore = p.result.grossScore;
+          rev.confirmedPenalties[String(p.id)] = {
+            die: 0,
+            diffCost: Number(p.result.diffCost) || 0,
+            penalty: 0
+          };
+          addLog(`${p.name} は予算ズレ0ptのためペナルティダイスをスキップしました。`);
+        }
+        cursor += 1;
+      }
+
+      rev.penaltyStage = "none";
+      rev.finishedAll = true;
+      return true;
+    }
+
 
     // [MODIFIED] 枠ごとの案内を挟みつつ、プレイヤー切り替え時も裏向き→表向き反転を行う
     function advanceLiveRevealStep() {
@@ -2037,7 +2137,21 @@ function finishTimetablePlayer() {
         state.autoPlayTimer = null;
       }
       addLog(`全枠の公開完了！まずは ${state.players[0].name} のペナルティダイスを止めて確定してください。`);
+      // [MODIFIED] 全枠公開完了時：ペナルティ対象者を探し、いなければそのまま最終結果へ
+      const hasAnyPenaltyTarget = moveToNextPenaltyPlayerOrFinish(rev, 0);
+      if (state.autoPlayTimer) {
+        clearTimeout(state.autoPlayTimer);
+        state.autoPlayTimer = null;
+      }
+      if (hasAnyPenaltyTarget) {
+        const firstTarget = state.players[rev.penaltyPlayerIdx];
+        addLog(`全枠の公開完了！まずは ${firstTarget.name} のペナルティダイスを止めて確定してください。`);
+      } else {
+        addLog("全枠の公開完了！ペナルティ対象者のいないため最終結果を表示します。");
+      }
       render();
+
+
     }
 
 
