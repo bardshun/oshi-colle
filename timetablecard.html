@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.24 MASTER SYNC</span>
+      <span class="brand-badge">v4.25 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1113,7 +1113,7 @@
       });
 
       if (duelQueue.length > 0) {
-        consumeDeclaredInstantSkills(state.players);
+        //consumeDeclaredInstantSkills(state.players);
         state.auctionDuel = {
           queue: duelQueue,
           currentIndex: 0,
@@ -1128,6 +1128,7 @@
       }
 
       // 被りがなかった場合：宣言していたスキルカードは返却し、宣言状態を解除する
+      consumeDeclaredInstantSkills(state.players);
       resetInstantSkillDeclarations(state.players);
 
       const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
