@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.20 MASTER SYNC</span>
+      <span class="brand-badge">v4.21 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -3435,6 +3435,51 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
+
+    // [OPTIMIZED] 確定済みのペナルティダイス結果一覧を描画する
+    function renderConfirmedPenaltiesList(players, confirmedPenalties) {
+      if (!Array.isArray(players) || players.length === 0) return "";
+
+      const confirmedMap = confirmedPenalties && typeof confirmedPenalties === "object"
+        ? confirmedPenalties
+        : {};
+
+      const confirmedRows = players
+        .filter((pl) => pl && Object.prototype.hasOwnProperty.call(confirmedMap, String(pl.id)) && confirmedMap[String(pl.id)])
+        .map((pl) => {
+          const r = pl.result || {};
+          const entry = confirmedMap[String(pl.id)];
+          const dieVal = typeof entry === "object" && entry !== null && entry.die !== undefined
+            ? entry.die
+            : (typeof entry === "number" ? entry : (r.penaltyDie ?? 0));
+          const diffCost = r.diffCost ?? 0;
+          const penaltyVal = r.penalty ?? (diffCost * (Number(dieVal) || 0));
+
+          return `
+            <div class="item-card" style="padding:10px 12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <strong>${pl.name}</strong>
+                <span class="muted" style="font-size:0.82rem; margin-left:6px;">
+                  ズレ ${diffCost}pt × ダイス ${dieVal}
+                </span>
+              </div>
+              <span class="tag"><span class="bad">-${penaltyVal}pt</span></span>
+            </div>
+          `;
+        });
+
+      if (confirmedRows.length === 0) {
+        return `<div class="muted" style="font-size:0.85rem;">（まだ確定済みのペナルティダイスはありません）</div>`;
+      }
+
+      return `
+        <div style="display:grid; gap:8px; margin-top:10px;">
+          <div class="muted" style="font-size:0.82rem; font-weight:700;">確定済みのペナルティダイス</div>
+          ${confirmedRows.join("")}
+        </div>
+      `;
+    }
+
 
     // [MODIFIED] 配布前・受け取り前のフェーズでは手持ちモーダルを開けないように制御
     function canOpenHandModal() {
