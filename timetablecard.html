@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.22 MASTER SYNC</span>
+      <span class="brand-badge">v4.23 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1066,7 +1066,7 @@
       }
     }
 
-    // [MODIFIED] 被りグループを即決せず、プレイヤー操作のサイコロ対決（state.auctionDuel）へ渡す
+    // [MODIFIED] 競り被り発生時は宣言スキルを消費し、被りなし時は宣言を解除して手札へ返却
     function resolveAuction() {
       const byGroup = {};
       const claimedGroupIds = new Set();
@@ -1113,6 +1113,7 @@
       });
 
       if (duelQueue.length > 0) {
+        consumeDeclaredInstantSkills(state.players);
         state.auctionDuel = {
           queue: duelQueue,
           currentIndex: 0,
@@ -1125,6 +1126,9 @@
         render();
         return;
       }
+
+      // 被りがなかった場合：宣言していたスキルカードは返却し、宣言状態を解除する
+      resetInstantSkillDeclarations(state.players);
 
       const remainingPool = state.auctionPool.filter((g) => !claimedGroupIds.has(String(g.id)));
       state.loserRemainingPool = remainingPool;
@@ -1139,6 +1143,7 @@
         advanceAfterAuctionRound(losers, remainingPool);
       }
     }
+
 
     // [NEW] 競り被りサイコロ対決の回転タイマー管理
     let auctionDuelSpinTimerId = null;
@@ -1223,7 +1228,7 @@
     }
 
 
-    // [MODIFIED] 全員のダイス確定後に勝敗判定（同点は回転再スタートで再対決、決着したら次へ）
+    // [MODIFIED] 対決終了時に残存する即時スキル宣言フラグをクリアして次へ進む
     function resolveCurrentAuctionDuelRound() {
       const duelState = state.auctionDuel;
       if (!duelState) return;
@@ -1289,6 +1294,8 @@
         return;
       }
 
+      resetInstantSkillDeclarations(state.players);
+
       const claimedSet = new Set(duelState.claimedGroupIds.map(String));
       const losers = duelState.losers
         .map((id) => state.players.find((pl) => pl.id === id))
@@ -1308,6 +1315,7 @@
         advanceAfterAuctionRound(losers, remainingPool);
       }
     }
+
 
     // [MODIFIED] 回転するサイコロ表示と対象グループカード（LivehouseCardUI）を組み込んだ対決画面
     function renderAuctionDuel() {
@@ -1425,9 +1433,9 @@
       }
     }
 
-        // [MODIFIED] 競り終了後、第1枠から順番に配置する枠ドラフト状態に初期化してフェーズ4へ進む
-        // [MODIFIED] 競り終了後、プレイヤーごとにまとめて組むタイムテーブル構築（フェーズ4）へ進む
+    // [MODIFIED] 次ラウンドまたは次フェーズへ進む前に即時スキルの宣言状態をリセット
     function advanceAfterAuctionRound() {
+      resetInstantSkillDeclarations(state.players);
       state.auctionIndex += 1;
       if (state.auctionIndex < state.totalAuctionRounds) {
         prepareAuctionPool();
@@ -1439,37 +1447,74 @@
       }
     }
 
-// [NEW] describeSkillEffects があれば優先し、なければ既存テキストへフォールバックするヘルパー
-function getSkillDescriptions(skill) {
-  if (!skill) return { instantText: "", idolText: "", slotText: "" };
-  if (typeof describeSkillEffects === "function") {
-    return describeSkillEffects(skill);
-  }
-  return {
-    instantText: skill.instantDesc || "",
-    idolText: skill.idolAttachDesc || "",
-    slotText: skill.slotAttachDesc || ""
-  };
-}
+    // [NEW] describeSkillEffects があれば優先し、なければ既存テキストへフォールバックするヘルパー
+    function getSkillDescriptions(skill) {
+      if (!skill) return { instantText: "", idolText: "", slotText: "" };
+      if (typeof describeSkillEffects === "function") {
+        return describeSkillEffects(skill);
+      }
+      return {
+        instantText: skill.instantDesc || "",
+        idolText: skill.idolAttachDesc || "",
+        slotText: skill.slotAttachDesc || ""
+      };
+    }
 
 
-// [MODIFIED] スキルの instantDiceBonus 等のパラメータをログや即時効果に反映
-function useInstantSkill(skillInstanceId) {
-  const p = state.players[state.activePlayer];
-  const sk = p.skills.find((s) => s.instanceId === skillInstanceId);
-  if (!sk || sk.usedInstant) return;
-  sk.usedInstant = true;
+    // [NEW] 全プレイヤーの即時スキル宣言フラグを解除（手札からは削除せず返却状態にする）
+    function resetInstantSkillDeclarations(players = state?.players) {
+      if (!Array.isArray(players)) return;
+      players.forEach((pl) => {
+        if (!Array.isArray(pl?.skills)) return;
+        pl.skills.forEach((s) => {
+          if (s && s.usedInstant) {
+            s.usedInstant = false;
+          }
+        });
+      });
+    }
 
-  const fx = sk.effects || {};
-  const desc = getSkillDescriptions(sk);
-  const diceBonus = Number(fx.instantDiceBonus) || 0;
-  const extraMsg = diceBonus !== 0
-    ? `（競りダイス ${diceBonus > 0 ? `+${diceBonus}` : diceBonus} / ${desc.instantText}）`
-    : (desc.instantText ? `（${desc.instantText}）` : "");
+    // [NEW] 競りが発生した際、宣言済み（usedInstant）のスキルカードを手札から消費・削除する
+    function consumeDeclaredInstantSkills(players = state?.players) {
+      if (!Array.isArray(players)) return;
+      players.forEach((pl) => {
+        if (!Array.isArray(pl?.skills)) return;
+        const consumedNames = pl.skills
+          .filter((s) => s && s.usedInstant)
+          .map((s) => s.name);
+        if (consumedNames.length > 0) {
+          pl.skills = pl.skills.filter((s) => !(s && s.usedInstant));
+          addLog(`🔥 競り発生のため ${pl.name} の宣言スキル「${consumedNames.join("・")}」を消費しました。`);
+        }
+      });
+    }
 
-  addLog(`${p.name} が即時スキル「${sk.name}」を宣言！${extraMsg}`);
-  render();
-}
+    // [MODIFIED] 即時スキルの宣言とキャンセル（解除）の両方に対応
+    function useInstantSkill(skillInstanceId) {
+      const p = state.players[state.activePlayer];
+      if (!p || !Array.isArray(p.skills)) return;
+      const sk = p.skills.find((s) => s.instanceId === skillInstanceId);
+      if (!sk) return;
+
+      const fx = sk.effects || {};
+      const desc = getSkillDescriptions(sk);
+      const diceBonus = Number(fx.instantDiceBonus) || 0;
+      const extraMsg = diceBonus !== 0
+        ? `（競りダイス ${diceBonus > 0 ? `+${diceBonus}` : diceBonus} / ${desc.instantText}）`
+        : (desc.instantText ? `（${desc.instantText}）` : "");
+
+      if (sk.usedInstant) {
+        sk.usedInstant = false;
+        addLog(`${p.name} が即時スキル「${sk.name}」の宣言をキャンセルしました。`);
+        render();
+        return;
+      }
+
+      sk.usedInstant = true;
+      addLog(`${p.name} が即時スキル「${sk.name}」を宣言！${extraMsg}`);
+      render();
+    }
+
 
 
     // =========================================================================
