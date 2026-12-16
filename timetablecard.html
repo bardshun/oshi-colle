@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.26 MASTER SYNC</span>
+      <span class="brand-badge">v4.27 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1643,36 +1643,90 @@ function getUsedCost(p) {
       render();
     }
 
-    // [MODIFIED] 推しメンへのスキル付与
-function attachSkillToOshi(oshiIdx) {
-  const p = state.players[state.activePlayer];
-  if (!p.selectedSkillId) return;
-  const skIdx = p.skills.findIndex((s) => s.instanceId === p.selectedSkillId);
-  if (skIdx < 0) return;
-  const oshi = p.oshis[oshiIdx];
-  if (!oshi) return;
-  if (oshi.attachedSkill) p.skills.push(oshi.attachedSkill);
-  const [sk] = p.skills.splice(skIdx, 1);
-  oshi.attachedSkill = sk;
-  p.selectedSkillId = null;
-  render();
-}
+    // [MODIFIED] 既存の上書き処理を保ちつつログ出力を追加
+    function attachSkillToOshi(oshiIdx) {
+      const p = state.players[state.activePlayer];
+      if (!p.selectedSkillId) return;
+      const skIdx = p.skills.findIndex((s) => s.instanceId === p.selectedSkillId);
+      if (skIdx < 0) return;
+      const oshi = p.oshis[oshiIdx];
+      if (!oshi) return;
+      if (oshi.attachedSkill) p.skills.push(oshi.attachedSkill);
+      const [sk] = p.skills.splice(skIdx, 1);
+      oshi.attachedSkill = sk;
+      p.selectedSkillId = null;
+      console.log("[attachSkillToOshi] 推しへスキル付与:", {
+        player: p.name,
+        oshi: oshi.idol?.name,
+        skill: sk.name
+      });
+      render();
+    }
 
 
-    // [MODIFIED] タイムテーブル枠へのスキル付与
-function attachSkillToSlot(slotIdx) {
-  const p = state.players[state.activePlayer];
-  if (!p.selectedSkillId) return;
-  const skIdx = p.skills.findIndex((s) => s.instanceId === p.selectedSkillId);
-  if (skIdx < 0) return;
-  const slot = p.timetable[slotIdx];
-  if (!slot) return;
-  if (slot.attachedSkill) p.skills.push(slot.attachedSkill);
-  const [sk] = p.skills.splice(skIdx, 1);
-  slot.attachedSkill = sk;
-  p.selectedSkillId = null;
-  render();
-}
+
+    // [MODIFIED] 既存の上書き処理を保ちつつログ出力を追加
+    function attachSkillToSlot(slotIdx) {
+      const p = state.players[state.activePlayer];
+      if (!p.selectedSkillId) return;
+      const skIdx = p.skills.findIndex((s) => s.instanceId === p.selectedSkillId);
+      if (skIdx < 0) return;
+      const slot = p.timetable[slotIdx];
+      if (!slot) return;
+      if (slot.attachedSkill) p.skills.push(slot.attachedSkill);
+      const [sk] = p.skills.splice(skIdx, 1);
+      slot.attachedSkill = sk;
+      p.selectedSkillId = null;
+      console.log("[attachSkillToSlot] 枠へスキル付与:", {
+        player: p.name,
+        slotIdx,
+        skill: sk.name
+      });
+      render();
+    }
+
+
+    // [NEW] 楽屋の推しメンから付与済みスキルを外して手札へ戻す
+    function detachSkillFromOshi(oshiIdx) {
+      const p = state.players[state.activePlayer];
+      if (!p) return;
+      const oshi = p.oshis[oshiIdx];
+      if (!oshi || !oshi.attachedSkill) return;
+
+      const removed = oshi.attachedSkill;
+      p.skills.push(removed);
+      oshi.attachedSkill = null;
+      if (p.selectedSkillId === removed.instanceId) {
+        p.selectedSkillId = null;
+      }
+      console.log("[detachSkillFromOshi] 推しからスキル解除:", {
+        player: p.name,
+        oshi: oshi.idol?.name,
+        skill: removed.name
+      });
+      render();
+    }
+
+    // [NEW] タイムテーブル枠から付与済みスキルを外して手札へ戻す
+    function detachSkillFromSlot(slotIdx) {
+      const p = state.players[state.activePlayer];
+      if (!p) return;
+      const slot = p.timetable[slotIdx];
+      if (!slot || !slot.attachedSkill) return;
+
+      const removed = slot.attachedSkill;
+      p.skills.push(removed);
+      slot.attachedSkill = null;
+      if (p.selectedSkillId === removed.instanceId) {
+        p.selectedSkillId = null;
+      }
+      console.log("[detachSkillFromSlot] 枠からスキル解除:", {
+        player: p.name,
+        slotIdx,
+        skill: removed.name
+      });
+      render();
+    }
 
 
     function toggleInterrupt(playerId) {
@@ -3029,8 +3083,7 @@ function finishTimetablePlayer() {
       `;
     }
 
-    // [MODIFIED] フェーズ4：手札・選択対象は大カード（lg）、配置済み枠は中カード（md）で描画し、可変情報・ボタンをカード外に分離
-    // [MODIFIED] タイムテーブルの余白削減・横/縦画面レイアウト対応・既付与スキル名の明示
+    // [MODIFIED] 表示順を「グループ → 推し → スキル」にし、枠・推しにスキル解除ボタンを追加
     function renderPhase4() {
       const p = state.players[state.activePlayer];
       const maxSlots = Number(p?.venue?.maxSlots) || 0;
@@ -3142,9 +3195,52 @@ function finishTimetablePlayer() {
                           ${slot.attachedSkill ? `スキル上書き（${slot.attachedSkill.name}済）` : "スキル付与"}
                         </button>
                       ` : ""}
+                      ${slot.attachedSkill ? `
+                        <button onclick="detachSkillFromSlot(${idx})">スキルを外す</button>
+                      ` : ""}
                       <button class="danger" onclick="removeSlotItem(${idx})">外す</button>
                     </div>
                   </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（残り ${p.ownedGroups.length}枚 — タイテに追加）</h3>
+          <div class="grid-cards" style="margin-bottom:16px;">
+            ${p.ownedGroups.map((grp, idx) => {
+              const isOshi = oshiGroupIds.has(String(grp.id));
+              const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
+              const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
+              const isExactBudget = grp.cost === remBudget;
+              return `
+                <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+                  ${canUseCardUi
+                    ? LivehouseCardUI.renderCard({
+                        cardType: "group",
+                        data: grp,
+                        size: "lg",
+                        stateKey: `p4_owned_${p.id}_${grp.id}_${idx}`,
+                        isFaceDown: false
+                      })
+                    : `
+                      <div>
+                        ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
+                        <div style="display:flex; justify-content:space-between; gap:6px;">
+                          <strong>${grp.name}</strong>
+                          <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
+                        </div>
+                        <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
+                      </div>
+                    `}
+                  <div style="display:flex; flex-wrap:wrap; gap:4px; justify-content:center;">
+                    ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
+                    ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
+                    ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
+                  </div>
+                  <button ${p.timetable.length >= maxSlots ? "disabled" : ""} onclick="addGroupToTimetable(${idx})">
+                    タイテに追加
+                  </button>
                 </div>
               `;
             }).join("")}
@@ -3187,47 +3283,8 @@ function finishTimetablePlayer() {
                       ${o.onStage ? "ソロ出撃中" : "ソロ出撃（コスト0）"}
                     </button>
                     ${p.selectedSkillId ? `<button onclick="attachSkillToOshi(${idx})">スキル付与</button>` : ""}
+                    ${o.attachedSkill ? `<button onclick="detachSkillFromOshi(${idx})">スキルを外す</button>` : ""}
                   </div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-
-          <h3 class="card-title" style="margin-bottom:8px;">所持グループカード（残り ${p.ownedGroups.length}枚 — タイテに追加）</h3>
-          <div class="grid-cards" style="margin-bottom:16px;">
-            ${p.ownedGroups.map((grp, idx) => {
-              const isOshi = oshiGroupIds.has(String(grp.id));
-              const diceCount = getDiceCountByDistance(grp.size, p.venue.size);
-              const baseFixed = SIZE_BASE_FIXED[grp.size] ?? 0;
-              const isExactBudget = grp.cost === remBudget;
-              return `
-                <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
-                  ${canUseCardUi
-                    ? LivehouseCardUI.renderCard({
-                        cardType: "group",
-                        data: grp,
-                        size: "lg",
-                        stateKey: `p4_owned_${p.id}_${grp.id}_${idx}`,
-                        isFaceDown: false
-                      })
-                    : `
-                      <div>
-                        ${grp.image_url ? `<img class="card-thumb" src="${grp.image_url}" alt="${grp.name}" />` : ""}
-                        <div style="display:flex; justify-content:space-between; gap:6px;">
-                          <strong>${grp.name}</strong>
-                          <span class="tag attr-${grp.attr}">${ATTR_LABEL[grp.attr]}</span>
-                        </div>
-                        <div>コスト：<strong>${grp.cost}</strong> / 規模：<strong>[${grp.size}]</strong>（固定<strong>+${baseFixed}</strong> / ダイス<strong>${diceCount}個</strong>）</div>
-                      </div>
-                    `}
-                  <div style="display:flex; flex-wrap:wrap; gap:4px; justify-content:center;">
-                    ${isOshi ? `<span class="tag" style="color:var(--accent-2); border:1px solid rgba(255,110,199,0.4);">💖 推し+${grp.oshiBonus}</span>` : ""}
-                    ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
-                    ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
-                  </div>
-                  <button ${p.timetable.length >= maxSlots ? "disabled" : ""} onclick="addGroupToTimetable(${idx})">
-                    タイテに追加
-                  </button>
                 </div>
               `;
             }).join("")}
@@ -3278,6 +3335,7 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
+
 
 
 
