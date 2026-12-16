@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.29 MASTER SYNC</span>
+      <span class="brand-badge">v4.28 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -2476,46 +2476,30 @@ function getUsedCost(p) {
 
 
 
-    // [MODIFIED] 自動送りモードへの切替
+    // [NEW] 途中から自動送りモードに切り替える
     function enableLiveAutoMode() {
       const rev = state?.liveReveal;
-      if (!rev || rev.finishedAll) return;
-
-      // すでに自動送り中の場合は解除して手動確認に戻せるようにすると操作しやすい
-      if (rev.autoMode) {
-        rev.autoMode = false;
-        if (state.autoPlayTimer) {
-          clearTimeout(state.autoPlayTimer);
-          state.autoPlayTimer = null;
-        }
-        console.log("[enableLiveAutoMode] 自動送りモードを解除（手動確認）");
-        render();
-        return;
-      }
-
+      if (!rev || rev.finishedAll || rev.autoMode) return;
       rev.autoMode = true;
       console.log("[enableLiveAutoMode] 自動送りモードへ切替");
       if (!rev.isSpinning) {
-        scheduleAutoAdvance();
+        advanceLiveRevealStep();
       } else {
         scheduleAutoAdvance();
       }
       render();
     }
 
-    // [MODIFIED] 自動送りタイマーのスケジュール（ダイス停止後の結果確認時間を確保）
+    // [NEW] 自動送りタイマーのスケジュール
     function scheduleAutoAdvance() {
       if (state.autoPlayTimer) {
         clearTimeout(state.autoPlayTimer);
-        state.autoPlayTimer = null;
       }
       const rev = state?.liveReveal;
       if (!rev || !rev.autoMode || rev.finishedAll) return;
 
-      // 回転中は 650ms、ダイス確定後の結果確認中は 2500ms 待機して結果を見やすくする
-      const delay = rev.isSpinning ? 650 : 2500;
+      const delay = rev.isSpinning ? 650 : 550;
       state.autoPlayTimer = setTimeout(() => {
-        state.autoPlayTimer = null;
         if (!state || state.phase !== 5 || !state.liveReveal || !state.liveReveal.autoMode) return;
         if (state.liveReveal.isSpinning) {
           stopCurrentSlotDice();
