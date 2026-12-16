@@ -109,29 +109,29 @@ const LivehouseCardUI = (() => {
     `;
   }
 
-// [NEW] アイドルデータから所属グループ名を解決するヘルパー
-function resolveIdolGroupLabel(idolData) {
-  if (!idolData) return "未所属";
-  if (typeof idolData.groupName === "string" && idolData.groupName.trim()) {
-    return idolData.groupName.trim();
-  }
-  if (idolData.group && typeof idolData.group.name === "string" && idolData.group.name.trim()) {
-    return idolData.group.name.trim();
-  }
-  const groupId = idolData.groupId;
-  if (groupId !== undefined && groupId !== null && groupId !== "") {
-    if (typeof getGroup === "function") {
-      const found = getGroup(groupId);
-      if (found?.name) return found.name;
+  // [NEW] アイドルデータから所属グループ名を解決するヘルパー
+  function resolveIdolGroupLabel(idolData) {
+    if (!idolData) return "未所属";
+    if (typeof idolData.groupName === "string" && idolData.groupName.trim()) {
+      return idolData.groupName.trim();
     }
-    const pool = Array.isArray(state?.groups)
-      ? state.groups
-      : (Array.isArray(GROUPS) ? GROUPS : []);
-    const matched = pool.find((g) => String(g.id) === String(groupId));
-    if (matched?.name) return matched.name;
+    if (idolData.group && typeof idolData.group.name === "string" && idolData.group.name.trim()) {
+      return idolData.group.name.trim();
+    }
+    const groupId = idolData.groupId;
+    if (groupId !== undefined && groupId !== null && groupId !== "") {
+      if (typeof getGroup === "function") {
+        const found = getGroup(groupId);
+        if (found?.name) return found.name;
+      }
+      const pool = Array.isArray(state?.groups)
+        ? state.groups
+        : (Array.isArray(GROUPS) ? GROUPS : []);
+      const matched = pool.find((g) => String(g.id) === String(groupId));
+      if (matched?.name) return matched.name;
+    }
+    return "未所属";
   }
-  return "未所属";
-}
 
   function renderFrontFace(cardType, data, size) {
     const name = escapeHtml(data.name || "無題カード");
