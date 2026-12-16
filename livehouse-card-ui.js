@@ -1,3 +1,4 @@
+console.log("LivehouseCardUI v1.1")
 const LivehouseCardUI = (() => {
   const DEFAULT_BACK_IMAGE = "card-back.jpg";
   const ATTR_LABEL_MAP = {
