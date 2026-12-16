@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.25 MASTER SYNC</span>
+      <span class="brand-badge">v4.26 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -909,13 +909,19 @@
       });
     }
 
+    // [MODIFIED] グループカード配布後にスキルカードを配布できるように変更
     function dealIntroSkills() {
       const info = state.introHandConfirm;
-      if (!info || !info.active || info.skillsDealt) return;
+      if (!info || !info.active || !info.groupsDealt || info.skillsDealt) return;
       const p = state.players[info.playerIndex];
       info.skillsDealt = true;
       info.skillsRevealed = false;
-      console.log("[dealIntroSkills] スキル一括配布（裏向き）:", { player: p.name, count: p.skills.length });
+      console.log("[dealIntroSkills] スキル一括配布（裏向き）:", {
+        player: p.name,
+        playerIndex: info.playerIndex,
+        count: p.skills.length,
+        groupsDealt: info.groupsDealt
+      });
       render();
 
       const keys = p.skills.map((sk, idx) => `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`);
@@ -923,18 +929,24 @@
         flipKeysSequentially(keys, 150, () => {
           if (state.introHandConfirm && state.introHandConfirm.active) {
             state.introHandConfirm.skillsRevealed = true;
+            console.log("[dealIntroSkills] スキル表向き反転完了:", { player: p.name });
           }
         });
       }, 80);
     }
 
+    // [MODIFIED] 最初にグループカードを配布できるように変更
     function dealIntroGroups() {
       const info = state.introHandConfirm;
-      if (!info || !info.active || !info.skillsDealt || info.groupsDealt) return;
+      if (!info || !info.active || info.groupsDealt) return;
       const p = state.players[info.playerIndex];
       info.groupsDealt = true;
       info.groupsRevealed = false;
-      console.log("[dealIntroGroups] グループ一括配布（裏向き）:", { player: p.name, count: p.ownedGroups.length });
+      console.log("[dealIntroGroups] グループ一括配布（裏向き）:", {
+        player: p.name,
+        playerIndex: info.playerIndex,
+        count: p.ownedGroups.length
+      });
       render();
 
       const keys = p.ownedGroups.map((grp, idx) => `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`);
@@ -942,10 +954,12 @@
         flipKeysSequentially(keys, 150, () => {
           if (state.introHandConfirm && state.introHandConfirm.active) {
             state.introHandConfirm.groupsRevealed = true;
+            console.log("[dealIntroGroups] グループ表向き反転完了:", { player: p.name });
           }
         });
       }, 80);
     }
+
 
 
     // [MODIFIED] 1枚ずつ配る進行を裏向き配布→プログラム反転に連動させる
@@ -2471,41 +2485,17 @@ function finishTimetablePlayer() {
     // =========================================================================
     // 描画（Render）
     // =========================================================================
-    // [MODIFIED] 初期配布（スキル・グループ）を大カード（lg）で描画し、裏向き配布→表向き反転を行う
+    // [MODIFIED] グループ→スキルの順に配布し、各カードエリアの近くに配布ボタンを配置
     function renderIntroHandScreen() {
       const info = state.introHandConfirm;
       const p = state.players[info.playerIndex];
       const skillCount = p.skills.length;
       const groupCount = p.ownedGroups.length;
-      const allDone = info.skillsDealt && info.groupsDealt;
+      const allDone = info.groupsDealt && info.skillsDealt;
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
 
-      const skillsHtml = !info.skillsDealt
-        ? `<div class="muted" style="font-size:0.85rem;">「スキルカードを配る」を押すと${skillCount}枚が裏向きで配られ、1枚ずつ表向きに反転します。</div>`
-        : p.skills.map((sk, idx) => {
-            const key = `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`;
-            const faceDown = !info.skillsRevealed;
-            if (canUseCardUi) {
-              return LivehouseCardUI.renderCard({
-                cardType: "skill",
-                data: sk,
-                size: "lg",
-                stateKey: key,
-                isFaceDown: faceDown
-              });
-            }
-            return `
-              <div class="item-card">
-                <strong>⚡ ${sk.name}</strong>
-                <div class="muted" style="font-size:0.8rem;">競り即時：${sk.instantDesc}</div>
-                <div class="muted" style="font-size:0.8rem;">推し付与：${sk.idolAttachDesc}</div>
-                <div class="muted" style="font-size:0.8rem;">枠付与：${sk.slotAttachDesc}</div>
-              </div>
-            `;
-          }).join("");
-
       const groupsHtml = !info.groupsDealt
-        ? `<div class="muted" style="font-size:0.85rem;">${info.skillsDealt ? `「グループカードを配る」を押すと${groupCount}枚が裏向きで配られ、1枚ずつ表向きに反転します。` : "先にスキルカードを配ってください。"}</div>`
+        ? `<div class="muted" style="font-size:0.85rem;">「グループカードを配る」を押すと${groupCount}枚が裏向きで配られ、1枚ずつ表向きに反転します。</div>`
         : p.ownedGroups.map((grp, idx) => {
             const key = `intro_grp_${info.playerIndex}_${grp.id || idx}_${idx}`;
             const faceDown = !info.groupsRevealed;
@@ -2530,43 +2520,69 @@ function finishTimetablePlayer() {
             `;
           }).join("");
 
+      const skillsHtml = !info.skillsDealt
+        ? `<div class="muted" style="font-size:0.85rem;">${info.groupsDealt ? `「スキルカードを配る」を押すと${skillCount}枚が裏向きで配られ、1枚ずつ表向きに反転します。` : "先にグループカードを配ってください。"}</div>`
+        : p.skills.map((sk, idx) => {
+            const key = `intro_sk_${info.playerIndex}_${sk.instanceId || idx}`;
+            const faceDown = !info.skillsRevealed;
+            if (canUseCardUi) {
+              return LivehouseCardUI.renderCard({
+                cardType: "skill",
+                data: sk,
+                size: "lg",
+                stateKey: key,
+                isFaceDown: faceDown
+              });
+            }
+            return `
+              <div class="item-card">
+                <strong>⚡ ${sk.name}</strong>
+                <div class="muted" style="font-size:0.8rem;">競り即時：${sk.instantDesc}</div>
+                <div class="muted" style="font-size:0.8rem;">推し付与：${sk.idolAttachDesc}</div>
+                <div class="muted" style="font-size:0.8rem;">枠付与：${sk.slotAttachDesc}</div>
+              </div>
+            `;
+          }).join("");
+
       return `
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">${p.name}：初期カード配布（スキル${skillCount}枚 / グループ${groupCount}枚）</h2>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              ${!info.skillsDealt ? `
-                <button class="primary" onclick="dealIntroSkills()">⚡ スキルカードを配る（${skillCount}枚）</button>
-              ` : !info.groupsDealt ? `
-                <button class="primary" onclick="dealIntroGroups()">🎤 グループカードを配る（${groupCount}枚）</button>
-              ` : `
-                <button class="primary" onclick="finishIntroHandCheck()">
-                  ${info.playerIndex + 1 < state.players.length ? "確認完了・次のプレイヤーへ →" : "確認完了・第1回競りへ進む →"}
-                </button>
-              `}
-            </div>
+            <h2 class="card-title">${p.name}：初期カード配布（グループ${groupCount}枚 → スキル${skillCount}枚）</h2>
+            ${allDone ? `
+              <button class="primary" onclick="finishIntroHandCheck()">
+                ${info.playerIndex + 1 < state.players.length ? "確認完了・次のプレイヤーへ →" : "確認完了・第1回競りへ進む →"}
+              </button>
+            ` : ""}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">
-            ⚡ 初期スキルカード ${info.skillsDealt ? `（${skillCount}枚 配布済）` : "（未配布）"}
-          </h3>
-          <div class="grid-cards" style="margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <h3 class="card-title" style="margin:0;">
+              🎤 初期グループカード ${info.groupsDealt ? `（${groupCount}枚 配布済）` : "（未配布）"}
+            </h3>
+            ${!info.groupsDealt ? `
+              <button class="primary" onclick="dealIntroGroups()">🎤 グループカードを配る（${groupCount}枚）</button>
+            ` : ""}
+          </div>
+          <div class="grid-cards" style="margin-bottom:18px;">
+            ${groupsHtml}
+          </div>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <h3 class="card-title" style="margin:0;">
+              ⚡ 初期スキルカード ${info.skillsDealt ? `（${skillCount}枚 配布済）` : "（未配布）"}
+            </h3>
+            ${info.groupsDealt && !info.skillsDealt ? `
+              <button class="primary" onclick="dealIntroSkills()">⚡ スキルカードを配る（${skillCount}枚）</button>
+            ` : ""}
+          </div>
+          <div class="grid-cards">
             ${skillsHtml}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">
-            🎤 初期グループカード ${info.groupsDealt ? `（${groupCount}枚 配布済）` : "（未配布）"}
-          </h3>
-          <div class="grid-cards">
-            ${groupsHtml}
-          </div>
           ${allDone ? `<div class="ok" style="margin-top:12px; font-size:0.85rem;">✅ 初期カードの配布が完了しました。手札を確認して次へ進んでください。</div>` : ""}
         </div>
       `;
     }
-
-
-
 
     // [MODIFIED] パス画面・フェーズ5時のモーダル制御と共通ヘッダーへの手持ちボタン配置を追加
     function render() {
