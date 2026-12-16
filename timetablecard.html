@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.28 MASTER SYNC</span>
+      <span class="brand-badge">v4.29 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1762,7 +1762,7 @@ function getUsedCost(p) {
       return "Wild";
     }
 
-    // [NEW] slots 配列から Wild の遡り補完（+1pt、Wild 2連続は対象外）を算出するヘルパー
+    // [MODIFIED] slots 配列から Wild の遡り補完（prev->Wild で +1pt、Wild->curr で +2pt、Wild 2連続は対象外）を算出
     function calcRetroactiveWildBonuses(slots, trendId) {
       const retroByIdx = new Map();
       if (!Array.isArray(slots) || slots.length < 2) return retroByIdx;
@@ -1778,28 +1778,51 @@ function getUsedCost(p) {
         const prevPrev = i - 2 >= 0 ? slots[i - 2] : null;
         if (prevPrev && prevPrev.attr === "Wild") continue;
 
+        let inferredWildAttr = null;
         let matched = false;
+
         if (trendId === "tr_1") {
+          // curr（例: Passion）の前に来るべき属性（例: Cool）を補完属性とする
           const candidateWildAttr = Object.keys(NEXT_ATTR || {}).find(
             (k) => k !== "Wild" && NEXT_ATTR[k] === curr.attr
           );
           if (candidateWildAttr) {
-            matched = !prevPrev || NEXT_ATTR[prevPrev.attr] === candidateWildAttr;
+            const prevOk = !prevPrev || NEXT_ATTR[prevPrev.attr] === candidateWildAttr;
+            if (prevOk) {
+              matched = true;
+              inferredWildAttr = candidateWildAttr;
+            }
           }
         } else if (trendId === "tr_2") {
+          // curr に対する対属性を補完属性とする
           const candidateWildAttr = OPPOSITE_ATTR?.[curr.attr] || null;
           if (candidateWildAttr && candidateWildAttr !== "Wild") {
-            matched = !prevPrev || OPPOSITE_ATTR[prevPrev.attr] === candidateWildAttr;
+            const prevOk = !prevPrev || OPPOSITE_ATTR[prevPrev.attr] === candidateWildAttr;
+            if (prevOk) {
+              matched = true;
+              inferredWildAttr = candidateWildAttr;
+            }
           }
         }
 
         if (matched) {
-          retroByIdx.set(i - 1, 1);
+          // prev->Wild（+1pt）と Wild->curr（+2pt）の遡り補完分を合算（prevPrev がある場合は prevPrev->Wild の成立も確認）
+          let pts = 2; // Wild(補完属性) -> curr 分
+          if (!prevPrev) {
+            pts += 1; // 先頭付近で Wild 補完が成立した分の +1pt
+          } else if (
+            (trendId === "tr_1" && NEXT_ATTR[prevPrev.attr] === inferredWildAttr) ||
+            (trendId === "tr_2" && OPPOSITE_ATTR[prevPrev.attr] === inferredWildAttr)
+          ) {
+            pts += 1; // prevPrev -> Wild(補完属性) 分（+1pt）
+          }
+          retroByIdx.set(i - 1, pts);
         }
       }
 
       return retroByIdx;
     }
+
 
 
     // [MODIFIED] ソロ属性解決・Wild遡り補完（+1pt）を反映した evaluateTimetablePreview
@@ -2282,7 +2305,7 @@ function getUsedCost(p) {
       return true;
     }
 
-    // [NEW] フェーズ5の枠公開進行に合わせて、遡りWild（+1pt）の成立判定と反映を行うヘルパー
+    // [MODIFIED] フェーズ5の枠公開進行に合わせて、遡りWild（+1pt / +2pt）の成立判定と反映を行う
     function applyRetroactiveWildBonusOnReveal(player, slotIdx, rev) {
       if (!rev || !player?.result?.slotDetails || slotIdx <= 0) return null;
       if (!Array.isArray(rev.retroGrantedSlots)) {
@@ -2296,11 +2319,11 @@ function getUsedCost(p) {
       const currentSlot = slots[slotIdx];
       if (!currentSlot || currentSlot.attr === "Wild") return null;
 
-      // 直前枠が Wild で、かつそのさらに前が Wild でない（Wild 2連続は効果なし）
       const prevIdx = slotIdx - 1;
       const prevSlot = slots[prevIdx];
       if (!prevSlot || prevSlot.attr !== "Wild") return null;
 
+      // Wild 2連続は効果なし
       const prevPrevSlot = prevIdx - 1 >= 0 ? slots[prevIdx - 1] : null;
       if (prevPrevSlot && prevPrevSlot.attr === "Wild") return null;
 
@@ -2309,9 +2332,9 @@ function getUsedCost(p) {
 
       let matched = false;
       let inferredWildAttr = null;
+      let baseRetroRawPts = 0;
 
       if (trendId === "tr_1") {
-        // 順連鎖（cute -> cool -> Passion -> party -> cute）：後ろのカードから遡って Wild の属性を補完
         const candidateWildAttr = Object.keys(NEXT_ATTR || {}).find(
           (k) => k !== "Wild" && NEXT_ATTR[k] === currentSlot.attr
         );
@@ -2320,27 +2343,27 @@ function getUsedCost(p) {
           if (prevOk) {
             matched = true;
             inferredWildAttr = candidateWildAttr;
+            baseRetroRawPts = 2 + (!prevPrevSlot || NEXT_ATTR[prevPrevSlot.attr] === candidateWildAttr ? 1 : 0);
           }
         }
       } else if (trendId === "tr_2") {
-        // 対属性（cute <-> Passion, cool <-> party）：後ろのカードの対属性を Wild 扱いにできるか判定
         const candidateWildAttr = OPPOSITE_ATTR?.[currentSlot.attr] || null;
         if (candidateWildAttr && candidateWildAttr !== "Wild") {
           const prevOk = !prevPrevSlot || OPPOSITE_ATTR[prevPrevSlot.attr] === candidateWildAttr;
           if (prevOk) {
             matched = true;
             inferredWildAttr = candidateWildAttr;
+            baseRetroRawPts = 2 + (!prevPrevSlot || OPPOSITE_ATTR[prevPrevSlot.attr] === candidateWildAttr ? 1 : 0);
           }
         }
       }
 
-      if (!matched) return null;
+      if (!matched || baseRetroRawPts <= 0) return null;
 
       const trendMultiplier = Number(state.trend?.multiplier) > 0 ? Number(state.trend.multiplier) : 1;
-      const retroPts = Number((1 * trendMultiplier).toFixed(1));
+      const retroPts = Number((baseRetroRawPts * trendMultiplier).toFixed(1));
       rev.retroGrantedSlots.push(grantKey);
 
-      // すでに公開済みリストに入っている対象 Wild カードへ遡り加点を反映
       const revealedList = rev.revealedByPlayer?.[player.id] || [];
       const targetRevealed = revealedList.find((c) => c.slotNo === prevIdx + 1);
       if (targetRevealed) {
@@ -2356,6 +2379,7 @@ function getUsedCost(p) {
         inferredWildAttr
       };
     }
+
 
     function getDisplayedSlotScore(slotDetail, playerId, rev) {
       const baseScore = Number(slotDetail?.slotScore) || 0;
@@ -2452,30 +2476,46 @@ function getUsedCost(p) {
 
 
 
-    // [NEW] 途中から自動送りモードに切り替える
+    // [MODIFIED] 自動送りモードへの切替
     function enableLiveAutoMode() {
       const rev = state?.liveReveal;
-      if (!rev || rev.finishedAll || rev.autoMode) return;
+      if (!rev || rev.finishedAll) return;
+
+      // すでに自動送り中の場合は解除して手動確認に戻せるようにすると操作しやすい
+      if (rev.autoMode) {
+        rev.autoMode = false;
+        if (state.autoPlayTimer) {
+          clearTimeout(state.autoPlayTimer);
+          state.autoPlayTimer = null;
+        }
+        console.log("[enableLiveAutoMode] 自動送りモードを解除（手動確認）");
+        render();
+        return;
+      }
+
       rev.autoMode = true;
       console.log("[enableLiveAutoMode] 自動送りモードへ切替");
       if (!rev.isSpinning) {
-        advanceLiveRevealStep();
+        scheduleAutoAdvance();
       } else {
         scheduleAutoAdvance();
       }
       render();
     }
 
-    // [NEW] 自動送りタイマーのスケジュール
+    // [MODIFIED] 自動送りタイマーのスケジュール（ダイス停止後の結果確認時間を確保）
     function scheduleAutoAdvance() {
       if (state.autoPlayTimer) {
         clearTimeout(state.autoPlayTimer);
+        state.autoPlayTimer = null;
       }
       const rev = state?.liveReveal;
       if (!rev || !rev.autoMode || rev.finishedAll) return;
 
-      const delay = rev.isSpinning ? 650 : 550;
+      // 回転中は 650ms、ダイス確定後の結果確認中は 2500ms 待機して結果を見やすくする
+      const delay = rev.isSpinning ? 650 : 2500;
       state.autoPlayTimer = setTimeout(() => {
+        state.autoPlayTimer = null;
         if (!state || state.phase !== 5 || !state.liveReveal || !state.liveReveal.autoMode) return;
         if (state.liveReveal.isSpinning) {
           stopCurrentSlotDice();
