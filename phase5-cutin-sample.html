@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>フェーズ5 カットイン演出サンプル</title>
+  <style>
+    :root {
+      --bg: #0f111a;
+      --panel: #191d2b;
+      --panel-2: #22283c;
+      --text: #f3f5fb;
+      --muted: #9aa3be;
+      --accent: #b86bff;
+      --accent-2: #ff6ec7;
+      --ok: #38d996;
+      --warn: #ffd43b;
+      --border: rgba(255, 255, 255, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
+      background: radial-gradient(circle at top, #1d2236 0%, var(--bg) 65%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 16px;
+    }
+
+    .stage-wrap {
+      width: 100%;
+      max-width: 720px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.2rem;
+    }
+
+    .sub {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    button:hover:not(:disabled) {
+      transform: translateY(-1px);
+      background: #2c344e;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border: none;
+      color: #fff;
+    }
+
+    .status-box {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .score-pill {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--ok);
+    }
+
+    .log-box {
+      margin-top: 14px;
+      background: #111420;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      min-height: 68px;
+    }
+
+    /* ===== 中央カットインオーバーレイ ===== */
+    .cutin-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 8, 15, 0.68);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 999;
+      padding: 16px;
+    }
+
+    .cutin-backdrop.is-open {
+      display: flex;
+      animation: fadeInBg 0.18s ease-out;
+    }
+
+    @keyframes fadeInBg {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* 1) トレンドボーナス用：やや控えめな中央枠 */
+    .trend-toast {
+      background: linear-gradient(135deg, rgba(35, 42, 66, 0.96), rgba(22, 27, 44, 0.98));
+      border: 1px solid rgba(56, 217, 150, 0.65);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 217, 150, 0.2);
+      border-radius: 12px;
+      padding: 14px 22px;
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
+      animation: popInSoft 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    .trend-toast-label {
+      font-size: 0.78rem;
+      letter-spacing: 0.06em;
+      color: var(--ok);
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .trend-toast-main {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .trend-toast-pts {
+      margin-top: 4px;
+      font-size: 0.92rem;
+      color: var(--warn);
+      font-weight: 700;
+    }
+
+    @keyframes popInSoft {
+      from {
+        opacity: 0;
+        transform: scale(0.92) translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
+    }
+
+    /* 2) スキルカード発動用：大きな見出し + 中サイズカード（裏→表反転） */
+    .skill-cutin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      animation: popInSoft 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    .skill-banner {
+      font-size: clamp(1.5rem, 4vw, 2.2rem);
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      color: #fff;
+      text-shadow: 0 0 18px rgba(184, 107, 255, 0.85), 0 3px 10px rgba(0, 0, 0, 0.8);
+      padding: 4px 16px;
+      border-bottom: 2px solid var(--accent-2);
+    }
+
+    /* 中サイズカード（md 相当）の3D反転コンテナ */
+    .card-scene {
+      width: 168px;
+      height: 236px;
+      perspective: 900px;
+    }
+
+    .card-3d {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.55s cubic-bezier(0.22, 0.85, 0.36, 1);
+    }
+
+    .card-3d.is-flipped {
+      transform: rotateY(180deg);
+    }
+
+    .card-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      border-radius: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .card-back {
+      background:
+        repeating-linear-gradient(
+          45deg,
+          rgba(184, 107, 255, 0.22),
+          rgba(184, 107, 255, 0.22) 8px,
+          rgba(32, 37, 58, 0.95) 8px,
+          rgba(32, 37, 58, 0.95) 16px
+        );
+      align-items: center;
+      justify-content: center;
+      color: #e6d6ff;
+      font-weight: 800;
+      font-size: 1rem;
+      letter-spacing: 0.08em;
+    }
+
+    .card-front {
+      transform: rotateY(180deg);
+      background: linear-gradient(160deg, #272042 0%, #171b2c 100%);
+      border-color: var(--accent);
+      padding: 12px;
+      justify-content: space-between;
+    }
+
+    .card-badge-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .badge-skill {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(184, 107, 255, 0.25);
+      color: #e7c9ff;
+      border: 1px solid rgba(184, 107, 255, 0.5);
+    }
+
+    .badge-used {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(56, 217, 150, 0.22);
+      color: var(--ok);
+      border: 1px solid rgba(56, 217, 150, 0.55);
+      opacity: 0;
+      transform: scale(0.85);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .badge-used.is-visible {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .card-title {
+      font-size: 1rem;
+      font-weight: 800;
+      margin: 6px 0 4px;
+    }
+
+    .card-effect {
+      font-size: 0.8rem;
+      color: #dbe2f7;
+      line-height: 1.4;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 8px;
+      padding: 8px;
+    }
+
+    .effect-status {
+      min-height: 24px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--ok);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrap">
+    <h1>フェーズ5 中央カットイン演出サンプル</h1>
+    <p class="sub">ダイス確定後の「トレンドボーナス通知（控えめ）」と「スキルカード発動（裏→表反転→使用した→効果発動）」を検証するサンプルです。</p>
+
+    <div class="controls">
+      <button id="btnTrendOnly" onclick="runDemo({ trend: true, skill: false })">
+        ダイス確定 → トレンドのみ
+      </button>
+      <button id="btnSkillOnly" onclick="runDemo({ trend: false, skill: true })">
+        ダイス確定 → スキルカードのみ
+      </button>
+      <button id="btnBoth" class="primary" onclick="runDemo({ trend: true, skill: true })">
+        ダイス確定 → 両方順番に発動
+      </button>
+    </div>
+
+    <div class="status-box">
+      <div>
+        <div style="font-size:0.82rem; color:var(--muted);">現在の枠スコア（サンプル）</div>
+        <div id="scoreText" class="score-pill">6 pt</div>
+      </div>
+      <div id="phaseNote" style="font-size:0.88rem; color:var(--muted);">待機中</div>
+    </div>
+
+    <div id="logBox" class="log-box">ボタンを押すと演出が再生されます。</div>
+  </div>
+
+  <!-- 画面中央カットイン用レイヤー -->
+  <div id="cutinBackdrop" class="cutin-backdrop" aria-live="polite">
+    <div id="cutinContent"></div>
+  </div>
+
+  <script>
+    let currentScore = 6;
+    let isPlaying = false;
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    function appendLog(msg) {
+      const logBox = document.getElementById("logBox");
+      const time = new Date().toLocaleTimeString("ja-JP", { hour12: false });
+      logBox.innerHTML = `<div>[${time}] ${msg}</div>` + logBox.innerHTML;
+    }
+
+    function setButtonsDisabled(disabled) {
+      ["btnTrendOnly", "btnSkillOnly", "btnBoth"].forEach((id) => {
+        document.getElementById(id).disabled = disabled;
+      });
+    }
+
+    function updateScoreDisplay(extraText = "") {
+      document.getElementById("scoreText").textContent = `${currentScore} pt`;
+      if (extraText) {
+        document.getElementById("phaseNote").textContent = extraText;
+      }
+    }
+
+    // 1) 控えめな中央枠：トレンドボーナス演出
+    async function showTrendCutin(labelText, bonusPts) {
+      const backdrop = document.getElementById("cutinBackdrop");
+      const content = document.getElementById("cutinContent");
+
+      content.innerHTML = `
+        <div class="trend-toast">
+          <div class="trend-toast-label">TREND BONUS</div>
+          <div class="trend-toast-main">${labelText}</div>
+          <div class="trend-toast-pts">+${bonusPts} pt</div>
+        </div>
+      `;
+      backdrop.classList.add("is-open");
+
+      currentScore += bonusPts;
+      updateScoreDisplay(`トレンド +${bonusPts}pt 反映`);
+      appendLog(`トレンドボーナス発生：${labelText}（+${bonusPts}pt）`);
+
+      await sleep(1300);
+      backdrop.classList.remove("is-open");
+      content.innerHTML = "";
+      await sleep(220);
+    }
+
+    // 2) 大きめ演出：スキルカード発動（裏向き表示 → 反転 → 「使用した」 → 効果発動）
+    async function showSkillCutin(skill) {
+      const backdrop = document.getElementById("cutinBackdrop");
+      const content = document.getElementById("cutinContent");
+
+      content.innerHTML = `
+        <div class="skill-cutin">
+          <div class="skill-banner">スキルカード発動！</div>
+          <div class="card-scene">
+            <div id="skillCard3d" class="card-3d">
+              <div class="card-face card-back">SKILL CARD</div>
+              <div class="card-face card-front">
+                <div>
+                  <div class="card-badge-row">
+                    <span class="badge-skill">SKILL</span>
+                    <span id="usedBadge" class="badge-used">使用した</span>
+                  </div>
+                  <div class="card-title">${skill.name}</div>
+                </div>
+                <div class="card-effect">${skill.desc}</div>
+              </div>
+            </div>
+          </div>
+          <div id="effectStatus" class="effect-status">カードを確認中...</div>
+        </div>
+      `;
+      backdrop.classList.add("is-open");
+      appendLog(`「${skill.name}」を裏向きで表示`);
+
+      // 裏向きのまま少し見せる
+      await sleep(650);
+
+      // 表向きへ反転
+      document.getElementById("skillCard3d").classList.add("is-flipped");
+      document.getElementById("effectStatus").textContent = "カードオープン！";
+      await sleep(550);
+
+      // 「使用した」表示
+      document.getElementById("usedBadge").classList.add("is-visible");
+      document.getElementById("effectStatus").textContent = `「${skill.name}」を使用しました！`;
+      appendLog(`「${skill.name}」を使用`);
+      await sleep(600);
+
+      // 効果発動
+      currentScore += skill.bonusPts;
+      updateScoreDisplay(`スキル「${skill.name}」発動（+${skill.bonusPts}pt）`);
+      document.getElementById("effectStatus").textContent = `⚡ 効果発動：${skill.effectText}`;
+      appendLog(`効果発動：${skill.effectText}（+${skill.bonusPts}pt）`);
+      await sleep(1250);
+
+      backdrop.classList.remove("is-open");
+      content.innerHTML = "";
+      await sleep(220);
+    }
+
+    async function runDemo({ trend, skill }) {
+      if (isPlaying) return;
+      isPlaying = true;
+      setButtonsDisabled(true);
+      updateScoreDisplay("ダイス確定！");
+      appendLog("ダイスが確定しました");
+
+      await sleep(300);
+
+      if (trend) {
+        await showTrendCutin("順連鎖コンボ成立（Cute → Cool）", 2);
+      }
+
+      if (skill) {
+        await showSkillCutin({
+          name: "センターコール",
+          desc: "この枠のスコアに +2pt 加算する",
+          effectText: "枠スコア +2pt 加算！",
+          bonusPts: 2
+        });
+      }
+
+      updateScoreDisplay("この枠の演出完了（確認可能）");
+      appendLog("この枠の演出が完了しました");
+      setButtonsDisabled(false);
+      isPlaying = false;
+    }
+  </script>
+</body>
+</html>
