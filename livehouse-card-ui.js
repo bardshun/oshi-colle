@@ -109,6 +109,30 @@ const LivehouseCardUI = (() => {
     `;
   }
 
+// [NEW] アイドルデータから所属グループ名を解決するヘルパー
+function resolveIdolGroupLabel(idolData) {
+  if (!idolData) return "未所属";
+  if (typeof idolData.groupName === "string" && idolData.groupName.trim()) {
+    return idolData.groupName.trim();
+  }
+  if (idolData.group && typeof idolData.group.name === "string" && idolData.group.name.trim()) {
+    return idolData.group.name.trim();
+  }
+  const groupId = idolData.groupId;
+  if (groupId !== undefined && groupId !== null && groupId !== "") {
+    if (typeof getGroup === "function") {
+      const found = getGroup(groupId);
+      if (found?.name) return found.name;
+    }
+    const pool = Array.isArray(state?.groups)
+      ? state.groups
+      : (Array.isArray(GROUPS) ? GROUPS : []);
+    const matched = pool.find((g) => String(g.id) === String(groupId));
+    if (matched?.name) return matched.name;
+  }
+  return "未所属";
+}
+
   function renderFrontFace(cardType, data, size) {
     const name = escapeHtml(data.name || "無題カード");
     const attr = cardType === "skill" ? "Skill" : normalizeAttr(data.attr || data.colorCategory || "Cute");
@@ -172,6 +196,9 @@ const LivehouseCardUI = (() => {
 
     if (cardType === "idol") {
       const subText = data.colorName || data.colorCategory || "IDOL";
+      const groupLabel = resolveIdolGroupLabel(data);
+      const colorLabel = data.colorName || data.colorCategory || "未設定";
+
       if (size === "md") {
         return `
           <div class="lh-card-face lh-card-front">
@@ -192,7 +219,8 @@ const LivehouseCardUI = (() => {
           </div>
           ${renderMediaSection(data, attr)}
           <div class="lh-card-foot">
-            <div class="lh-card-desc-line">カラー：${escapeHtml(subText)}</div>
+            <div class="lh-card-desc-line">[所属]${escapeHtml(groupLabel)}</div>
+            <div class="lh-card-desc-line">[担当カラー]${escapeHtml(colorLabel)}</div>
           </div>
         </div>
       `;
@@ -234,6 +262,7 @@ const LivehouseCardUI = (() => {
       </div>
     `;
   }
+
 
   /**
     * プログラム側から指定キー（stateKey）の表裏状態を設定し、フリップ演出を再生する
