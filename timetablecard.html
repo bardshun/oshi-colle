@@ -383,7 +383,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.27 MASTER SYNC</span>
+      <span class="brand-badge">v4.28 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1736,6 +1736,8 @@ function getUsedCost(p) {
       render();
     }
 
+
+
     function isTrendPairMatch(trendId, attrA, attrB) {
       if (!attrA || !attrB || attrA === "Wild" || attrB === "Wild") return false;
       if (trendId === "tr_1") return NEXT_ATTR[attrA] === attrB;
@@ -1743,201 +1745,264 @@ function getUsedCost(p) {
       return false;
     }
 
-// [MODIFIED] 後半枠倍率・テーマ倍率・スキル効果を小数を保持したまま計算し、最終値のみ四捨五入
-function evaluateTimetablePreview(player, trend) {
-  const maxSlots = Number(player?.venue?.maxSlots) || player.timetable.length || 1;
-  const lateStartIdx = Math.floor(maxSlots / 2);
-
-  const slots = player.timetable.map((slot, idx) => {
-    const isGroup = slot.type === "group";
-    const isSolo = slot.type === "solo";
-    const isLateSlot = idx >= lateStartIdx;
-    const isLastSlot = idx === maxSlots - 1;
-
-    const groupSize = isGroup ? slot.group.size : null;
-    const sizeMatch = isGroup && groupSize === player.venue.size;
-
-    const slotSk = slot.attachedSkill;
-    const slotFx = slotSk?.effects || {};
-    const oshiEntry = isSolo
-      ? slot.oshiRef
-      : isGroup
-        ? player.oshis.find((o) => String(o.idol.groupId) === String(slot.group.id))
-        : null;
-    const oshiSk = oshiEntry?.attachedSkill;
-    const oshiFx = oshiSk?.effects || {};
-
-    let diceCount = isGroup ? getDiceCountByDistance(groupSize, player.venue.size) : 2;
-    if (isGroup && !sizeMatch && Number(oshiFx.idolGroupMinDice)) {
-      diceCount = Math.max(diceCount, Number(oshiFx.idolGroupMinDice));
-    }
-    if (!sizeMatch && Number(slotFx.slotForceDice)) {
-      diceCount = Number(slotFx.slotForceDice);
-    }
-    if (isSolo && Number(oshiFx.idolSoloForceDice)) {
-      diceCount = Number(oshiFx.idolSoloForceDice);
-    }
-    diceCount = Math.max(1, diceCount);
-
-    let expectedDie = getExpectedMaxDie(diceCount);
-
-    let minGuarantee = null;
-    if (slotSk?.id === "sk_2") minGuarantee = 3;
-    if (isSolo && oshiSk?.id === "sk_4") minGuarantee = 3;
-    if (Number(slotFx.slotMinDie)) {
-      minGuarantee = Math.max(minGuarantee ?? 0, Number(slotFx.slotMinDie));
-    }
-    if (isSolo && Number(oshiFx.idolSoloMinDie)) {
-      minGuarantee = Math.max(minGuarantee ?? 0, Number(oshiFx.idolSoloMinDie));
-    }
-    if (minGuarantee !== null) {
-      expectedDie = Math.max(expectedDie, minGuarantee);
+    // [NEW] スロットまたはアイドルから所属グループ属性を解決するヘルパー（未所属・未発見時は "Wild"）
+    function resolveSlotBaseAttr(slot, player) {
+      if (!slot) return "Wild";
+      if (slot.type === "group" && slot.group) {
+        return slot.group.attr || "Wild";
+      }
+      const idol = slot.idol || slot.oshiRef?.idol || null;
+      const groupId = idol?.groupId;
+      if (groupId !== undefined && groupId !== null && groupId !== "" && typeof getGroup === "function") {
+        const grp = getGroup(groupId);
+        if (grp && grp.attr) {
+          return grp.attr;
+        }
+      }
+      return "Wild";
     }
 
-    let sizeBaseFixed = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
-    if (isSolo && Number.isFinite(Number(oshiFx.idolSoloOverrideFixed))) {
-      sizeBaseFixed = Number(oshiFx.idolSoloOverrideFixed);
+    // [NEW] slots 配列から Wild の遡り補完（+1pt、Wild 2連続は対象外）を算出するヘルパー
+    function calcRetroactiveWildBonuses(slots, trendId) {
+      const retroByIdx = new Map();
+      if (!Array.isArray(slots) || slots.length < 2) return retroByIdx;
+      if (trendId !== "tr_1" && trendId !== "tr_2") return retroByIdx;
+
+      for (let i = 1; i < slots.length; i++) {
+        const curr = slots[i];
+        const prev = slots[i - 1];
+        if (!curr || !prev) continue;
+        if (curr.attr === "Wild" || prev.attr !== "Wild") continue;
+
+        // Wild 2連続は効果なし
+        const prevPrev = i - 2 >= 0 ? slots[i - 2] : null;
+        if (prevPrev && prevPrev.attr === "Wild") continue;
+
+        let matched = false;
+        if (trendId === "tr_1") {
+          const candidateWildAttr = Object.keys(NEXT_ATTR || {}).find(
+            (k) => k !== "Wild" && NEXT_ATTR[k] === curr.attr
+          );
+          if (candidateWildAttr) {
+            matched = !prevPrev || NEXT_ATTR[prevPrev.attr] === candidateWildAttr;
+          }
+        } else if (trendId === "tr_2") {
+          const candidateWildAttr = OPPOSITE_ATTR?.[curr.attr] || null;
+          if (candidateWildAttr && candidateWildAttr !== "Wild") {
+            matched = !prevPrev || OPPOSITE_ATTR[prevPrev.attr] === candidateWildAttr;
+          }
+        }
+
+        if (matched) {
+          retroByIdx.set(i - 1, 1);
+        }
+      }
+
+      return retroByIdx;
     }
 
-    let skillFixedBonus = 0;
-    if (slotSk?.id === "sk_1" || slotSk?.id === "sk_4") skillFixedBonus += 1;
-    if (slotSk?.id === "sk_3") skillFixedBonus += 2;
-    if (isSolo && oshiSk?.id === "sk_2") skillFixedBonus += 1;
-    if (Number(slotFx.slotFixedBonus)) skillFixedBonus += Number(slotFx.slotFixedBonus);
-    if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillFixedBonus += Number(oshiFx.idolSoloFixedBonus);
-    if (isSolo && Number(oshiFx.idolSoloDieBonus)) expectedDie += Number(oshiFx.idolSoloDieBonus);
-    if (Number(slotFx.slotDieBonus)) expectedDie += Number(slotFx.slotDieBonus);
 
-    const isOshiGroup = isGroup && player.oshis.some((o) => !o.onStage && String(o.idol.groupId) === String(slot.group.id));
-    let oshiBonus = 0;
-    if (isOshiGroup) {
-      oshiBonus = Number(slot.group.oshiBonus) || 2;
-      if (oshiSk?.id === "sk_1") oshiBonus += 1;
-      if (oshiSk?.id === "sk_3") oshiBonus += 2;
-      if (Number(oshiFx.idolGroupBonus)) oshiBonus += Number(oshiFx.idolGroupBonus);
+    // [MODIFIED] ソロ属性解決・Wild遡り補完（+1pt）を反映した evaluateTimetablePreview
+    function evaluateTimetablePreview(player, trend) {
+      const maxSlots = Number(player?.venue?.maxSlots) || player.timetable.length || 1;
+      const lateStartIdx = Math.floor(maxSlots / 2);
+
+      const slots = player.timetable.map((slot, idx) => {
+        const isGroup = slot.type === "group";
+        const isSolo = slot.type === "solo";
+        const isLateSlot = idx >= lateStartIdx;
+        const isLastSlot = idx === maxSlots - 1;
+
+        const groupSize = isGroup ? slot.group.size : null;
+        const sizeMatch = isGroup && groupSize === player.venue.size;
+
+        const slotSk = slot.attachedSkill;
+        const slotFx = slotSk?.effects || {};
+        const oshiEntry = isSolo
+          ? slot.oshiRef
+          : isGroup
+            ? player.oshis.find((o) => String(o.idol.groupId) === String(slot.group.id))
+            : null;
+        const oshiSk = oshiEntry?.attachedSkill;
+        const oshiFx = oshiSk?.effects || {};
+
+        let diceCount = isGroup ? getDiceCountByDistance(groupSize, player.venue.size) : 2;
+        if (isGroup && !sizeMatch && Number(oshiFx.idolGroupMinDice)) {
+          diceCount = Math.max(diceCount, Number(oshiFx.idolGroupMinDice));
+        }
+        if (!sizeMatch && Number(slotFx.slotForceDice)) {
+          diceCount = Number(slotFx.slotForceDice);
+        }
+        if (isSolo && Number(oshiFx.idolSoloForceDice)) {
+          diceCount = Number(oshiFx.idolSoloForceDice);
+        }
+        diceCount = Math.max(1, diceCount);
+
+        let expectedDie = getExpectedMaxDie(diceCount);
+
+        let minGuarantee = null;
+        if (slotSk?.id === "sk_2") minGuarantee = 3;
+        if (isSolo && oshiSk?.id === "sk_4") minGuarantee = 3;
+        if (Number(slotFx.slotMinDie)) {
+          minGuarantee = Math.max(minGuarantee ?? 0, Number(slotFx.slotMinDie));
+        }
+        if (isSolo && Number(oshiFx.idolSoloMinDie)) {
+          minGuarantee = Math.max(minGuarantee ?? 0, Number(oshiFx.idolSoloMinDie));
+        }
+        if (minGuarantee !== null) {
+          expectedDie = Math.max(expectedDie, minGuarantee);
+        }
+
+        let sizeBaseFixed = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
+        if (isSolo && Number.isFinite(Number(oshiFx.idolSoloOverrideFixed))) {
+          sizeBaseFixed = Number(oshiFx.idolSoloOverrideFixed);
+        }
+
+        let skillFixedBonus = 0;
+        if (slotSk?.id === "sk_1" || slotSk?.id === "sk_4") skillFixedBonus += 1;
+        if (slotSk?.id === "sk_3") skillFixedBonus += 2;
+        if (isSolo && oshiSk?.id === "sk_2") skillFixedBonus += 1;
+        if (Number(slotFx.slotFixedBonus)) skillFixedBonus += Number(slotFx.slotFixedBonus);
+        if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillFixedBonus += Number(oshiFx.idolSoloFixedBonus);
+        if (isSolo && Number(oshiFx.idolSoloDieBonus)) expectedDie += Number(oshiFx.idolSoloDieBonus);
+        if (Number(slotFx.slotDieBonus)) expectedDie += Number(slotFx.slotDieBonus);
+
+        const isOshiGroup = isGroup && player.oshis.some((o) => !o.onStage && String(o.idol.groupId) === String(slot.group.id));
+        let oshiBonus = 0;
+        if (isOshiGroup) {
+          oshiBonus = Number(slot.group.oshiBonus) || 2;
+          if (oshiSk?.id === "sk_1") oshiBonus += 1;
+          if (oshiSk?.id === "sk_3") oshiBonus += 2;
+          if (Number(oshiFx.idolGroupBonus)) oshiBonus += Number(oshiFx.idolGroupBonus);
+        }
+
+        let slotMultiplier = 1;
+        if (isLateSlot) {
+          slotMultiplier += 0.1;
+          if (Number(slotFx.slotLateExtraMult)) {
+            slotMultiplier += Number(slotFx.slotLateExtraMult);
+          }
+        }
+        if (Number(slotFx.slotMultBonus)) {
+          slotMultiplier += Number(slotFx.slotMultBonus);
+        }
+        if (isSolo && Number(oshiFx.idolSoloMultBonus)) {
+          slotMultiplier += Number(oshiFx.idolSoloMultBonus);
+        }
+        if (isLastSlot && Number(oshiFx.idolGroupLastSlotMult)) {
+          slotMultiplier += Number(oshiFx.idolGroupLastSlotMult);
+        }
+        slotMultiplier = Math.max(0.1, slotMultiplier);
+
+        let attr = resolveSlotBaseAttr(slot, player);
+        if (slotFx.slotOverrideAttr) attr = slotFx.slotOverrideAttr;
+        else if (isGroup && oshiFx.idolGroupOverrideAttr) attr = oshiFx.idolGroupOverrideAttr;
+
+        const rawSlotBase = expectedDie + sizeBaseFixed + skillFixedBonus + oshiBonus;
+        const exactSlotScore = rawSlotBase * slotMultiplier;
+        const expectedSlotScore = Number(exactSlotScore.toFixed(1));
+
+        return {
+          idx,
+          attr,
+          groupSize,
+          sizeMatch,
+          isLateSlot,
+          diceCount,
+          sizeBaseFixed,
+          minGuarantee,
+          skillFixedBonus,
+          oshiBonus,
+          totalFixed: sizeBaseFixed + skillFixedBonus + oshiBonus,
+          slotMultiplier,
+          isOshiGroup,
+          exactSlotScore,
+          expectedSlotScore
+        };
+      });
+
+      const pairMatches = [];
+      let rawTrendBonus = 0;
+      for (let i = 0; i < slots.length - 1; i++) {
+        const matched = (trend?.id === "tr_1" || trend?.id === "tr_2") &&
+          isTrendPairMatch(trend.id, slots[i].attr, slots[i + 1].attr);
+        if (matched) rawTrendBonus += 2;
+        pairMatches.push(matched);
+      }
+
+      const retroByIdx = calcRetroactiveWildBonuses(slots, trend?.id);
+      let retroWildRawBonus = 0;
+      retroByIdx.forEach((pts) => {
+        retroWildRawBonus += pts;
+      });
+      rawTrendBonus += retroWildRawBonus;
+
+      if (trend?.id === "tr_3") {
+        const uniqueReal = new Set(slots.map((s) => s.attr).filter((a) => a !== "Wild"));
+        if (uniqueReal.size >= 4) rawTrendBonus = 6;
+        else if (uniqueReal.size >= 3) rawTrendBonus = 3;
+      }
+
+      const trendMultiplier = Number(trend?.multiplier) > 0 ? Number(trend.multiplier) : 1;
+      const exactTrendBonus = rawTrendBonus * trendMultiplier;
+      const trendBonus = Number(exactTrendBonus.toFixed(1));
+
+      const totalFixedAndOshi = slots.reduce((sum, s) => sum + s.totalFixed, 0) + exactTrendBonus;
+      const exactGrossTotal = slots.reduce((sum, s) => sum + s.exactSlotScore, 0) + exactTrendBonus;
+
+      const usedCost = getUsedCost(player);
+      const diffCost = Math.abs((Number(player?.venue?.budget) || 0) - usedCost);
+      const exactPenalty = diffCost * 3.5;
+
+      const exactNet = exactGrossTotal - exactPenalty;
+      const roundedGrossTotal = Math.round(exactGrossTotal);
+      const roundedPenalty = Math.round(exactPenalty);
+      const roundedNet = Math.round(exactNet);
+
+      return {
+        slots,
+        pairMatches,
+        retroWildRawBonus,
+        trendBonus: Number(trendBonus.toFixed(1)),
+        trendMultiplier,
+        totalFixedAndOshi: Number(totalFixedAndOshi.toFixed(1)),
+        expectedGrossTotal: roundedGrossTotal,
+        exactGrossTotal,
+        diffCost,
+        expectedPenalty: roundedPenalty,
+        exactPenalty,
+        expectedNet: roundedNet,
+        exactNet
+      };
     }
 
-    // 後半枠倍率（1.0基準 + 後半枠補正 + スキル倍率補正。小数を保持）
-    let slotMultiplier = 1;
-    if (isLateSlot) {
-      slotMultiplier += 0.1;
-      if (Number(slotFx.slotLateExtraMult)) {
-        slotMultiplier += Number(slotFx.slotLateExtraMult);
+
+
+            // [MODIFIED] 現在のプレイヤーのタイムテーブルをまとめて確定し、次プレイヤーまたはライブ開演へ進める
+        // [MODIFIED] 全枠必須ルールを強制（空き枠がある場合は確定不可）
+    function finishTimetablePlayer() {
+      const p = state.players[state.activePlayer];
+      const maxSlots = Number(p?.venue?.maxSlots) || 0;
+
+      if (p.timetable.length < maxSlots) {
+        addLog(`⚠️ ${p.name} はまだ全枠（${p.timetable.length}/${maxSlots}枠）埋まっていません。すべて配置してから確定してください。`);
+        render();
+        return;
+      }
+
+      addLog(`${p.name} が全枠（${p.timetable.length}/${maxSlots}枠）のタイテを確定。`);
+      console.log("[finishTimetablePlayer] プレイヤータイテ確定:", {
+        player: p.name,
+        slotCount: p.timetable.length,
+        maxSlots
+      });
+
+      if (state.activePlayer + 1 < state.players.length) {
+        nextPass(state.activePlayer + 1, 4);
+      } else {
+        runLivePerformance();
       }
     }
-    if (Number(slotFx.slotMultBonus)) {
-      slotMultiplier += Number(slotFx.slotMultBonus);
-    }
-    if (isSolo && Number(oshiFx.idolSoloMultBonus)) {
-      slotMultiplier += Number(oshiFx.idolSoloMultBonus);
-    }
-    if (isLastSlot && Number(oshiFx.idolGroupLastSlotMult)) {
-      slotMultiplier += Number(oshiFx.idolGroupLastSlotMult);
-    }
-    slotMultiplier = Math.max(0.1, slotMultiplier);
-
-    let attr = isGroup ? slot.group.attr : "Wild";
-    if (slotFx.slotOverrideAttr) attr = slotFx.slotOverrideAttr;
-    else if (isGroup && oshiFx.idolGroupOverrideAttr) attr = oshiFx.idolGroupOverrideAttr;
-
-    const rawSlotBase = expectedDie + sizeBaseFixed + skillFixedBonus + oshiBonus;
-    // 枠ごとの期待値は小数を保持（表示用に小数第1位丸めも併記）
-    const exactSlotScore = rawSlotBase * slotMultiplier;
-    const expectedSlotScore = Number(exactSlotScore.toFixed(1));
-
-    return {
-      idx,
-      attr,
-      groupSize,
-      sizeMatch,
-      isLateSlot,
-      diceCount,
-      sizeBaseFixed,
-      minGuarantee,
-      skillFixedBonus,
-      oshiBonus,
-      totalFixed: sizeBaseFixed + skillFixedBonus + oshiBonus,
-      slotMultiplier,
-      isOshiGroup,
-      exactSlotScore,
-      expectedSlotScore
-    };
-  });
-
-  const pairMatches = [];
-  let rawTrendBonus = 0;
-  for (let i = 0; i < slots.length - 1; i++) {
-    const matched = (trend.id === "tr_1" || trend.id === "tr_2") &&
-      isTrendPairMatch(trend.id, slots[i].attr, slots[i + 1].attr);
-    if (matched) rawTrendBonus += 2;
-    pairMatches.push(matched);
-  }
-  if (trend.id === "tr_3") {
-    const uniqueReal = new Set(slots.map((s) => s.attr).filter((a) => a !== "Wild"));
-    if (uniqueReal.size >= 4) rawTrendBonus = 6;
-    else if (uniqueReal.size >= 3) rawTrendBonus = 3;
-  }
-
-  // テーマ倍率（トレンド倍率：未指定時は 1.0。小数を保持して最終段階で四捨五入）
-  const trendMultiplier = Number(trend?.multiplier) > 0 ? Number(trend.multiplier) : 1;
-  const exactTrendBonus = rawTrendBonus * trendMultiplier;
-  const trendBonus = Number(exactTrendBonus.toFixed(1));
-
-  const totalFixedAndOshi = slots.reduce((sum, s) => sum + s.totalFixed, 0) + exactTrendBonus;
-  const exactGrossTotal = slots.reduce((sum, s) => sum + s.exactSlotScore, 0) + exactTrendBonus;
-
-  const usedCost = getUsedCost(player);
-  const diffCost = Math.abs((Number(player?.venue?.budget) || 0) - usedCost);
-  const exactPenalty = diffCost * 3.5;
-
-  // 小数を保持したまま合算し、最終スコアは四捨五入
-  const exactNet = exactGrossTotal - exactPenalty;
-  const roundedGrossTotal = Math.round(exactGrossTotal);
-  const roundedPenalty = Math.round(exactPenalty);
-  const roundedNet = Math.round(exactNet);
-
-  return {
-    slots,
-    pairMatches,
-    trendBonus: Number(trendBonus.toFixed(1)),
-    trendMultiplier,
-    totalFixedAndOshi: Number(totalFixedAndOshi.toFixed(1)),
-    expectedGrossTotal: roundedGrossTotal,
-    exactGrossTotal,
-    diffCost,
-    expectedPenalty: roundedPenalty,
-    exactPenalty,
-    expectedNet: roundedNet,
-    exactNet
-  };
-}
-
-
-        // [MODIFIED] 現在のプレイヤーのタイムテーブルをまとめて確定し、次プレイヤーまたはライブ開演へ進める
-    // [MODIFIED] 全枠必須ルールを強制（空き枠がある場合は確定不可）
-function finishTimetablePlayer() {
-  const p = state.players[state.activePlayer];
-  const maxSlots = Number(p?.venue?.maxSlots) || 0;
-
-  if (p.timetable.length < maxSlots) {
-    addLog(`⚠️ ${p.name} はまだ全枠（${p.timetable.length}/${maxSlots}枠）埋まっていません。すべて配置してから確定してください。`);
-    render();
-    return;
-  }
-
-  addLog(`${p.name} が全枠（${p.timetable.length}/${maxSlots}枠）のタイテを確定。`);
-  console.log("[finishTimetablePlayer] プレイヤータイテ確定:", {
-    player: p.name,
-    slotCount: p.timetable.length,
-    maxSlots
-  });
-
-  if (state.activePlayer + 1 < state.players.length) {
-    nextPass(state.activePlayer + 1, 4);
-  } else {
-    runLivePerformance();
-  }
-}
 
 
     // =========================================================================
@@ -2139,7 +2204,11 @@ function finishTimetablePlayer() {
         rev.revealedByPlayer[p.id] = [];
       }
       if (slotDetail) {
-        rev.revealedByPlayer[p.id].push(slotDetail);
+        rev.revealedByPlayer[p.id].push({
+          ...slotDetail,
+          retroWildBonus: slotDetail.retroWildBonus || 0,
+          retroWildAttr: slotDetail.retroWildAttr || null
+        });
       }
       rev.isSpinning = false;
 
@@ -2155,6 +2224,7 @@ function finishTimetablePlayer() {
       }
       render();
     }
+
 
     // [NEW] プレイヤーにペナルティダイスを振る必要があるか判定
     function playerNeedsPenaltyDice(player) {
@@ -2212,8 +2282,97 @@ function finishTimetablePlayer() {
       return true;
     }
 
+    // [NEW] フェーズ5の枠公開進行に合わせて、遡りWild（+1pt）の成立判定と反映を行うヘルパー
+    function applyRetroactiveWildBonusOnReveal(player, slotIdx, rev) {
+      if (!rev || !player?.result?.slotDetails || slotIdx <= 0) return null;
+      if (!Array.isArray(rev.retroGrantedSlots)) {
+        rev.retroGrantedSlots = [];
+      }
 
-    // [MODIFIED] 枠ごとの案内を挟みつつ、プレイヤー切り替え時も裏向き→表向き反転を行う
+      const trendId = state.trend?.id;
+      if (trendId !== "tr_1" && trendId !== "tr_2") return null;
+
+      const slots = player.result.slotDetails;
+      const currentSlot = slots[slotIdx];
+      if (!currentSlot || currentSlot.attr === "Wild") return null;
+
+      // 直前枠が Wild で、かつそのさらに前が Wild でない（Wild 2連続は効果なし）
+      const prevIdx = slotIdx - 1;
+      const prevSlot = slots[prevIdx];
+      if (!prevSlot || prevSlot.attr !== "Wild") return null;
+
+      const prevPrevSlot = prevIdx - 1 >= 0 ? slots[prevIdx - 1] : null;
+      if (prevPrevSlot && prevPrevSlot.attr === "Wild") return null;
+
+      const grantKey = `${player.id}_${prevIdx}`;
+      if (rev.retroGrantedSlots.includes(grantKey)) return null;
+
+      let matched = false;
+      let inferredWildAttr = null;
+
+      if (trendId === "tr_1") {
+        // 順連鎖（cute -> cool -> Passion -> party -> cute）：後ろのカードから遡って Wild の属性を補完
+        const candidateWildAttr = Object.keys(NEXT_ATTR || {}).find(
+          (k) => k !== "Wild" && NEXT_ATTR[k] === currentSlot.attr
+        );
+        if (candidateWildAttr) {
+          const prevOk = !prevPrevSlot || NEXT_ATTR[prevPrevSlot.attr] === candidateWildAttr;
+          if (prevOk) {
+            matched = true;
+            inferredWildAttr = candidateWildAttr;
+          }
+        }
+      } else if (trendId === "tr_2") {
+        // 対属性（cute <-> Passion, cool <-> party）：後ろのカードの対属性を Wild 扱いにできるか判定
+        const candidateWildAttr = OPPOSITE_ATTR?.[currentSlot.attr] || null;
+        if (candidateWildAttr && candidateWildAttr !== "Wild") {
+          const prevOk = !prevPrevSlot || OPPOSITE_ATTR[prevPrevSlot.attr] === candidateWildAttr;
+          if (prevOk) {
+            matched = true;
+            inferredWildAttr = candidateWildAttr;
+          }
+        }
+      }
+
+      if (!matched) return null;
+
+      const trendMultiplier = Number(state.trend?.multiplier) > 0 ? Number(state.trend.multiplier) : 1;
+      const retroPts = Number((1 * trendMultiplier).toFixed(1));
+      rev.retroGrantedSlots.push(grantKey);
+
+      // すでに公開済みリストに入っている対象 Wild カードへ遡り加点を反映
+      const revealedList = rev.revealedByPlayer?.[player.id] || [];
+      const targetRevealed = revealedList.find((c) => c.slotNo === prevIdx + 1);
+      if (targetRevealed) {
+        targetRevealed.retroWildBonus = Number(((targetRevealed.retroWildBonus || 0) + retroPts).toFixed(1));
+        targetRevealed.retroWildAttr = inferredWildAttr;
+      }
+
+      return {
+        targetSlotNo: prevIdx + 1,
+        targetLabel: prevSlot.label,
+        triggerSlotNo: slotIdx + 1,
+        retroPts,
+        inferredWildAttr
+      };
+    }
+
+    function getDisplayedSlotScore(slotDetail, playerId, rev) {
+      const baseScore = Number(slotDetail?.slotScore) || 0;
+      if (!slotDetail || slotDetail.attr !== "Wild") return baseScore;
+      if (!rev || rev.finishedAll) return baseScore;
+
+      const slotIdx = (Number(slotDetail.slotNo) || 1) - 1;
+      const grantKey = `${playerId}_${slotIdx}`;
+      const isGranted = Array.isArray(rev.retroGrantedSlots) && rev.retroGrantedSlots.includes(grantKey);
+      const trendMultiplier = Number(state.trend?.multiplier) > 0 ? Number(state.trend.multiplier) : 1;
+      const retroPts = Number((1 * trendMultiplier).toFixed(1));
+
+      // 遡り加点（+1pt系）は後続カードで確定するまで表示上は保留する
+      return isGranted ? baseScore : Number(Math.max(0, baseScore - retroPts).toFixed(1));
+    }
+
+    // [MODIFIED] 枠ごとの案内を挟みつつ、プレイヤー切り替え時も裏向き→表向き反転・遡りWild判定を行う
     function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll) return;
@@ -2226,6 +2385,20 @@ function finishTimetablePlayer() {
       if (rev.isSpinning) {
         stopCurrentSlotDice();
         return;
+      }
+
+      // 現在の枠が確定した状態で次へ進む際、直前枠の Wild に対する遡り加点を判定
+      const actingPlayer = state.players[rev.playerIdx];
+      const retroInfo = actingPlayer
+        ? applyRetroactiveWildBonusOnReveal(actingPlayer, rev.slotRound, rev)
+        : null;
+      if (retroInfo) {
+        rev.lastRetroNotice = retroInfo;
+        addLog(
+          `✨ ${actingPlayer.name} の第${retroInfo.triggerSlotNo}枠を契機に、第${retroInfo.targetSlotNo}枠（${retroInfo.targetLabel}）へ遡り +${retroInfo.retroPts}pt！`
+        );
+      } else {
+        rev.lastRetroNotice = null;
       }
 
       const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
@@ -2263,8 +2436,6 @@ function finishTimetablePlayer() {
         clearTimeout(state.autoPlayTimer);
         state.autoPlayTimer = null;
       }
-      addLog(`全枠の公開完了！まずは ${state.players[0].name} のペナルティダイスを止めて確定してください。`);
-      // [MODIFIED] 全枠公開完了時：ペナルティ対象者を探し、いなければそのまま最終結果へ
       const hasAnyPenaltyTarget = moveToNextPenaltyPlayerOrFinish(rev, 0);
       if (state.autoPlayTimer) {
         clearTimeout(state.autoPlayTimer);
@@ -2274,12 +2445,11 @@ function finishTimetablePlayer() {
         const firstTarget = state.players[rev.penaltyPlayerIdx];
         addLog(`全枠の公開完了！まずは ${firstTarget.name} のペナルティダイスを止めて確定してください。`);
       } else {
-        addLog("全枠の公開完了！ペナルティ対象者のいないため最終結果を表示します。");
+        addLog("全枠の公開完了！ペナルティ対象者がいないため最終結果を表示します。");
       }
       render();
-
-
     }
+
 
 
     // [NEW] 途中から自動送りモードに切り替える
@@ -2316,7 +2486,7 @@ function finishTimetablePlayer() {
     }
 
     
-    // [MODIFIED] 後半枠倍率・テーマ倍率・スキル効果を小数を保持したまま計算し、最終スコアを四捨五入（カード参照も保持）
+    // [MODIFIED] ソロ属性解決・Wild遡り補完（+1pt）・カード参照保持を反映した runLivePerformance
     function runLivePerformance() {
       stopDiceSpinTicker();
 
@@ -2413,7 +2583,7 @@ function finishTimetablePlayer() {
           }
           slotMultiplier = Math.max(0.1, slotMultiplier);
 
-          let attr = isGroup ? slot.group.attr : "Wild";
+          let attr = resolveSlotBaseAttr(slot, p);
           if (slotFx.slotOverrideAttr) attr = slotFx.slotOverrideAttr;
           else if (isGroup && oshiFx.idolGroupOverrideAttr) attr = oshiFx.idolGroupOverrideAttr;
 
@@ -2456,6 +2626,10 @@ function finishTimetablePlayer() {
               rawTrendBonus += 2;
             }
           }
+          const retroByIdx = calcRetroactiveWildBonuses(slotDetails, state.trend.id);
+          retroByIdx.forEach((pts) => {
+            rawTrendBonus += pts;
+          });
         } else if (state.trend.id === "tr_3") {
           const uniqueReal = new Set(attrs.filter((a) => a !== "Wild"));
           if (uniqueReal.size >= 4) rawTrendBonus = 6;
@@ -2508,7 +2682,6 @@ function finishTimetablePlayer() {
       });
 
       const firstSlot = state.players[0]?.result?.slotDetails?.[0];
-      // [MODIFIED] runLivePerformance 末尾：最初は第1枠の案内画面からスタート
       state.liveReveal = {
         slotRound: 0,
         playerIdx: 0,
@@ -3083,7 +3256,7 @@ function finishTimetablePlayer() {
       `;
     }
 
-    // [MODIFIED] 表示順を「グループ → 推し → スキル」にし、枠・推しにスキル解除ボタンを追加
+    // [MODIFIED] ソロ実効属性・トレンド連携/Wild遡り試算の表示を反映した renderPhase4
     function renderPhase4() {
       const p = state.players[state.activePlayer];
       const maxSlots = Number(p?.venue?.maxSlots) || 0;
@@ -3095,6 +3268,7 @@ function finishTimetablePlayer() {
       const remBudget = p.venue.budget - usedCost;
       const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
       const preview = evaluateTimetablePreview(p, state.trend);
+      const retroMap = preview.retroByIdx instanceof Map ? preview.retroByIdx : new Map();
       const confirmBtnText = state.isSoloMode ? "このタイテでスコア試算する" : "タイテを確定して次へ";
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
 
@@ -3139,11 +3313,21 @@ function finishTimetablePlayer() {
                 `;
               }
               const isGroup = slot.type === "group";
-              const title = isGroup ? slot.group.name : `${slot.idol.name}（ソロ出撃・コスト0）`;
-              const attr = isGroup ? slot.group.attr : "Wild";
-              const meta = isGroup ? `コスト${slot.group.cost} / [${slot.group.size}]` : "ワイルド属性（繋ぎ）";
-              const sp = preview.slots[idx];
-              const nextMatched = preview.pairMatches[idx];
+              const sp = preview.slots[idx] || {};
+              const attr = sp.attr || (isGroup ? slot.group.attr : "Wild");
+              const soloGrp = !isGroup && slot.idol?.groupId !== undefined && slot.idol?.groupId !== null && slot.idol?.groupId !== ""
+                ? getGroup(slot.idol.groupId)
+                : null;
+              const title = isGroup
+                ? slot.group.name
+                : `${slot.idol.name}（ソロ出撃・コスト0${soloGrp ? `／${soloGrp.name}` : ""}）`;
+              const meta = isGroup
+                ? `コスト${slot.group.cost} / [${slot.group.size}]`
+                : attr === "Wild"
+                  ? "ワイルド属性（後続カードで遡り補完可）"
+                  : `グループ属性（${ATTR_LABEL[attr] || attr}）`;
+              const nextMatched = preview.pairMatches?.[idx];
+              const retroPts = retroMap.get(idx) || 0;
               const slotDesc = slot.attachedSkill ? getSkillDescriptions(slot.attachedSkill) : null;
               const cardHtml = canUseCardUi
                 ? LivehouseCardUI.renderCard({
@@ -3164,7 +3348,7 @@ function finishTimetablePlayer() {
                   <div class="tt-slot-body">
                     <div class="tt-slot-info">
                       <strong>${title}</strong>
-                      <span class="tag attr-${attr}">${ATTR_LABEL[attr]}</span>
+                      <span class="tag attr-${attr}">${ATTR_LABEL[attr] || attr}</span>
                       ${!isGroup ? renderMemberColorBadge(slot.idol) : ""}
                       <span class="muted"> ${meta}</span>
                       ${slot.attachedSkill ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.45);">付与済：${slot.attachedSkill.name}</span>` : ""}
@@ -3179,6 +3363,11 @@ function finishTimetablePlayer() {
                         <span class="muted">（枠期待値 約${sp.expectedSlotScore}pt）</span>
                       </div>
                       ${slot.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem; margin-top:2px;">⚡ 効果：${slotDesc.slotText}</div>` : ""}
+                      ${retroPts > 0 ? `
+                        <div class="ok" style="font-size:0.8rem; margin-top:2px;">
+                          ✨ ワイルド遡り補完対象（後続カード確定時に +${retroPts}pt 反映）
+                        </div>
+                      ` : ""}
                       ${idx < p.timetable.length - 1 ? `
                         <div style="font-size:0.8rem; margin-top:2px;">
                           ${nextMatched
@@ -3246,12 +3435,13 @@ function finishTimetablePlayer() {
             }).join("")}
           </div>
 
-          <h3 class="card-title" style="margin-bottom:8px;">楽屋の推しメン（3名）— グループ配置でボーナス or ソロ出撃（ワイルド枠）</h3>
+          <h3 class="card-title" style="margin-bottom:8px;">楽屋の推しメン（3名）— グループ配置でボーナス or ソロ出撃</h3>
           <div class="grid-cards" style="margin-bottom:16px;">
             ${p.oshis.map((o, idx) => {
               const grp = getGroup(o.idol.groupId);
               const hasGroupInTimetable = p.timetable.some((s) => s.type === "group" && String(s.group.id) === String(o.idol.groupId));
               const oshiDesc = o.attachedSkill ? getSkillDescriptions(o.attachedSkill) : null;
+              const soloAttrText = grp && grp.attr ? `属性：${ATTR_LABEL[grp.attr] || grp.attr}` : "属性：ワイルド（繋ぎ可）";
               return `
                 <div class="item-card" style="display:flex; flex-direction:column; align-items:center; gap:8px;">
                   ${canUseCardUi
@@ -3271,11 +3461,13 @@ function finishTimetablePlayer() {
                         </div>
                       </div>
                     `}
-                  <div class="muted" style="font-size:0.8rem; text-align:center;">所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"}</div>
+                  <div class="muted" style="font-size:0.8rem; text-align:center;">
+                    所属：${grp ? `${grp.name} [${grp.size}]` : "未所属"} ／ ${soloAttrText}
+                  </div>
                   <div style="font-size:0.8rem; text-align:center;">
                     ${hasGroupInTimetable
                       ? `<span class="ok">💖 所属グループ配置中（推しボーナス発動！）</span>`
-                      : `<span class="muted">未配置（ソロ出撃でワイルド繋ぎ可）</span>`}
+                      : `<span class="muted">未配置（ソロ出撃可能）</span>`}
                   </div>
                   ${o.attachedSkill ? `<div style="color:var(--ok); font-size:0.82rem; text-align:center;">⚡ ${o.attachedSkill.name}（${oshiDesc.idolText}）</div>` : ""}
                   <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:2px;">
@@ -3337,9 +3529,7 @@ function finishTimetablePlayer() {
     }
 
 
-
-
-    // [MODIFIED] 発表中は大カード（lg）・確定枠は中カード（md）へ縮小・最終画面では枠＝中カード／未使用グループ＆アイドル＝小カード（sm）一覧を表示
+    // [MODIFIED] 遡りWildの保留・確定表示と遡り加点演出を反映した renderPhase5
     function renderPhase5() {
       const rev = state.liveReveal;
       const headingText = state.isSoloMode ? "📊 1人用スコア試算・ダイス公開" : "🎤 ライブ開演・枠ごとサイコロ公開";
@@ -3423,7 +3613,6 @@ function finishTimetablePlayer() {
       }
 
       if (rev && !rev.finishedAll) {
-        // [MODIFIED] renderPhase5 の if (rev && !rev.finishedAll) 冒頭に追加
         if (rev.awaitingNextRound) {
           const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
           return `
@@ -3449,6 +3638,9 @@ function finishTimetablePlayer() {
           ? rev.spinFaces.slice(0, currentSlot.diceCount)
           : [];
         const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
+        const currentDisplayScore = currentSlot
+          ? getDisplayedSlotScore(currentSlot, currentP.id, rev)
+          : 0;
 
         return `
           <div class="card">
@@ -3467,6 +3659,12 @@ function finishTimetablePlayer() {
                 `}
               </div>
             </div>
+
+            ${rev.lastRetroNotice ? `
+              <div class="ok" style="padding:8px 12px; margin-bottom:12px; border:1px solid rgba(56,217,150,0.45); border-radius:8px; font-size:0.88rem;">
+                ✨ 第${rev.lastRetroNotice.triggerSlotNo}枠の公開により、第${rev.lastRetroNotice.targetSlotNo}枠（${rev.lastRetroNotice.targetLabel}）へ遡り <strong>+${rev.lastRetroNotice.retroPts}pt</strong> 成立！
+              </div>
+            ` : ""}
 
             ${currentSlot ? `
               <div class="item-card" style="padding:16px; margin-bottom:16px; border-color:var(--accent); display:flex; flex-wrap:wrap; gap:18px; align-items:center;">
@@ -3494,7 +3692,8 @@ function finishTimetablePlayer() {
                         }).join("")}
                       </span>
                       <span>
-                        確定：採用 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong>${currentSlot.slotMultiplier !== 1 ? ` × 倍率<strong>${currentSlot.slotMultiplier.toFixed(2)}</strong>` : ""} ＝ <span class="ok">${currentSlot.slotScore}pt</span>
+                        確定：採用 <strong>${currentSlot.bestDie}</strong> ＋ 固定<strong>+${currentSlot.addBonus}</strong>${currentSlot.slotMultiplier !== 1 ? ` × 倍率<strong>${currentSlot.slotMultiplier.toFixed(2)}</strong>` : ""} ＝ <span class="ok">${currentDisplayScore}pt</span>
+                        ${currentSlot.attr === "Wild" ? `<span class="muted" style="font-size:0.8rem;">（後続カードで遡り加点あり）</span>` : ""}
                       </span>
                     `}
                   </div>
@@ -3510,7 +3709,7 @@ function finishTimetablePlayer() {
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; align-items:start;">
               ${state.players.map((pl) => {
                 const cards = rev.revealedByPlayer[pl.id] || [];
-                const subtotal = Number(cards.reduce((sum, c) => sum + c.slotScore, 0).toFixed(1));
+                const subtotal = Number(cards.reduce((sum, c) => sum + getDisplayedSlotScore(c, pl.id, rev), 0).toFixed(1));
                 return `
                   <div class="item-card" style="gap:8px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:6px;">
@@ -3520,18 +3719,27 @@ function finishTimetablePlayer() {
                     ${cards.length === 0
                       ? `<div class="muted" style="font-size:0.82rem;">（まだ確定枠はありません）</div>`
                       : `<div style="display:flex; flex-direction:column; gap:10px; align-items:center;">
-                          ${cards.map((c, cIdx) => `
-                            <div class="item-card" style="background:var(--bg); padding:10px; align-items:center; width:100%;">
-                              ${renderSlotCard(c, "md", `p5_done_${pl.id}_${c.slotNo}_${cIdx}`, false)}
-                              <div style="display:flex; justify-content:space-between; gap:6px; align-items:center; width:100%; margin-top:4px;">
-                                <span class="tag">第${c.slotNo}枠</span>
-                                <strong class="ok">${c.slotScore}pt</strong>
+                          ${cards.map((c, cIdx) => {
+                            const dispScore = getDisplayedSlotScore(c, pl.id, rev);
+                            const hasRetro = (c.retroWildBonus || 0) > 0;
+                            return `
+                              <div class="item-card" style="background:var(--bg); padding:10px; align-items:center; width:100%;">
+                                ${renderSlotCard(c, "md", `p5_done_${pl.id}_${c.slotNo}_${cIdx}`, false)}
+                                <div style="display:flex; justify-content:space-between; gap:6px; align-items:center; width:100%; margin-top:4px;">
+                                  <span class="tag">第${c.slotNo}枠</span>
+                                  <strong class="ok">${dispScore}pt</strong>
+                                </div>
+                                ${hasRetro ? `
+                                  <div class="ok" style="font-size:0.78rem; text-align:center;">
+                                    ✨ 遡り連携 +${c.retroWildBonus}pt${c.retroWildAttr ? `（${ATTR_LABEL[c.retroWildAttr] || c.retroWildAttr}扱い）` : ""}
+                                  </div>
+                                ` : ""}
+                                <div class="muted" style="font-size:0.78rem; text-align:center;">
+                                  ダイス[${c.rolls.join(", ")}] 採用${c.bestDie} ＋固定+${c.addBonus}${c.slotMultiplier !== 1 ? ` ×${c.slotMultiplier.toFixed(2)}` : ""}
+                                </div>
                               </div>
-                              <div class="muted" style="font-size:0.78rem; text-align:center;">
-                                ダイス[${c.rolls.join(", ")}] 採用${c.bestDie} ＋固定+${c.addBonus}${c.slotMultiplier !== 1 ? ` ×${c.slotMultiplier.toFixed(2)}` : ""}
-                              </div>
-                            </div>
-                          `).join("")}
+                            `;
+                          }).join("")}
                         </div>`}
                   </div>
                 `;
@@ -3640,6 +3848,7 @@ function finishTimetablePlayer() {
         </div>
       `;
     }
+
 
     // [OPTIMIZED] 確定済みのペナルティダイス結果一覧を描画する
     function renderConfirmedPenaltiesList(players, confirmedPenalties) {
