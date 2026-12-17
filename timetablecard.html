@@ -495,7 +495,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.31 MASTER SYNC</span>
+      <span class="brand-badge">v4.32 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -714,6 +714,15 @@
       setupConfig.trendId = shuffle(MASTER_DATA.trends)[0].id;
       setupConfig.venueId = shuffle(MASTER_DATA.venues)[0].id;
       render();
+    }
+    // [NEW] HTML特殊文字をエスケープするヘルパー
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
     // =========================================================================
