@@ -376,6 +376,198 @@
         align-items: stretch;
       }
     }
+    .lh-cutin-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 8, 15, 0.68);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 16px;
+    }
+
+    .lh-cutin-backdrop.is-open {
+      display: flex;
+    }
+
+    .lh-trend-toast {
+      background: linear-gradient(135deg, rgba(35, 42, 66, 0.96), rgba(22, 27, 44, 0.98));
+      border: 1px solid rgba(56, 217, 150, 0.65);
+      border-radius: 12px;
+      padding: 14px 22px;
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
+      color: #f3f5fb;
+    }
+
+    .lh-trend-toast-label {
+      font-size: 0.78rem;
+      color: #38d996;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .lh-trend-toast-main {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .lh-trend-toast-pts {
+      margin-top: 4px;
+      font-size: 0.92rem;
+      color: #ffd43b;
+      font-weight: 700;
+    }
+
+    .lh-skill-cutin {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      color: #f3f5fb;
+    }
+
+    .lh-skill-banner {
+      font-size: clamp(1.5rem, 4vw, 2.2rem);
+      font-weight: 900;
+      color: #fff;
+      text-shadow: 0 0 18px rgba(184, 107, 255, 0.85), 0 3px 10px rgba(0, 0, 0, 0.8);
+      padding: 4px 16px;
+      border-bottom: 2px solid #ff6ec7;
+    }
+
+    .lh-card-scene {
+      width: 180px;
+      height: 248px;
+      perspective: 900px;
+    }
+    .lh-cutin-card-ui-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+    }
+
+    .lh-cutin-card-ui-wrap > * {
+      width: 100%;
+      height: 100%;
+    }
+
+
+
+    .lh-card-3d {
+      width: 100%;
+      height: 100%;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.55s cubic-bezier(0.22, 0.85, 0.36, 1);
+    }
+
+    .lh-card-3d.is-flipped {
+      transform: rotateY(180deg);
+    }
+
+    .lh-card-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .lh-card-back {
+      background: repeating-linear-gradient(
+        45deg,
+        rgba(184, 107, 255, 0.25),
+        rgba(184, 107, 255, 0.25) 8px,
+        rgba(32, 37, 58, 0.96) 8px,
+        rgba(32, 37, 58, 0.96) 16px
+      );
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: #e6d6ff;
+    }
+
+    .lh-card-front {
+      transform: rotateY(180deg);
+      background: linear-gradient(160deg, #272042 0%, #171b2c 100%);
+      border: 2px solid #b86bff;
+    }
+
+    .lh-cutin-card-front-fallback {
+      height: 100%;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .lh-cutin-card-badge {
+      align-self: flex-start;
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(184, 107, 255, 0.25);
+      color: #e7c9ff;
+    }
+
+    .lh-cutin-card-title {
+      font-size: 1rem;
+      font-weight: 800;
+      margin-top: 6px;
+    }
+
+    .lh-cutin-card-desc {
+      font-size: 0.8rem;
+      line-height: 1.4;
+      color: #dbe2f7;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    .lh-badge-used {
+      top: 6px;
+      right: 6px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+    .lh-badge-used {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 217, 150, 0.25);
+      color: #38d996;
+      border: 1px solid rgba(56, 217, 150, 0.65);
+      opacity: 0;
+      transform: scale(0.85);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      z-index: 2;
+    }
+
+    .lh-badge-used.is-visible {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .lh-effect-status {
+      min-height: 24px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #38d996;
+      text-align: center;
+    }
 
   </style>
 </head>
@@ -383,7 +575,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.29 MASTER SYNC</span>
+      <span class="brand-badge">v4.30 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -2216,24 +2408,34 @@ function getUsedCost(p) {
       }
     }
 
-    // [MODIFIED] 現在のプレイヤーの現在枠ラウンド（slotRound）のサイコロを停止・確定する
-    function stopCurrentSlotDice() {
+    // [MODIFIED] 現在のプレイヤーの現在枠ラウンド（slotRound）のサイコロを停止・確定し、トレンド＆スキルカットインを再生
+    async function stopCurrentSlotDice() {
       const rev = state?.liveReveal;
-      if (!rev || rev.finishedAll || !rev.isSpinning) return;
+      if (!rev || rev.finishedAll || !rev.isSpinning || rev.cutinPlaying) return;
+
+      if (state.autoPlayTimer) {
+        clearTimeout(state.autoPlayTimer);
+        state.autoPlayTimer = null;
+      }
 
       const p = state.players[rev.playerIdx];
-      const slotDetail = p.result.slotDetails[rev.slotRound];
+      const slot = p?.timetable?.[rev.slotRound];
+      const slotDetail = p?.result?.slotDetails?.[rev.slotRound];
       if (!rev.revealedByPlayer[p.id]) {
         rev.revealedByPlayer[p.id] = [];
       }
+
+      let copiedSlot = null;
       if (slotDetail) {
-        rev.revealedByPlayer[p.id].push({
+        copiedSlot = {
           ...slotDetail,
           retroWildBonus: slotDetail.retroWildBonus || 0,
           retroWildAttr: slotDetail.retroWildAttr || null
-        });
+        };
+        rev.revealedByPlayer[p.id].push(copiedSlot);
       }
       rev.isSpinning = false;
+      rev.cutinPlaying = true;
 
       console.log("[stopCurrentSlotDice] 枠確定:", {
         player: p.name,
@@ -2242,11 +2444,70 @@ function getUsedCost(p) {
         autoMode: rev.autoMode
       });
 
-      if (rev.autoMode) {
-        scheduleAutoAdvance();
-      }
       render();
+
+      try {
+        // 1) 確定した枠に付与されているスキルカードがあれば発動演出
+        const oshiEntry = slot?.type === "solo"
+          ? slot.oshiRef
+          : slot?.type === "group"
+            ? p.oshis?.find((o) => String(o.idol?.groupId) === String(slot.group?.id))
+            : null;
+        const activeSkills = [
+          slot?.attachedSkill ? { skill: slot.attachedSkill, mode: "slot" } : null,
+          oshiEntry?.attachedSkill ? { skill: oshiEntry.attachedSkill, mode: "idol" } : null
+        ].filter(Boolean);
+
+        for (const item of activeSkills) {
+          const desc = typeof getSkillDescriptions === "function" ? getSkillDescriptions(item.skill) : null;
+          const effectText = item.mode === "slot"
+            ? (desc?.slotText || item.skill.name)
+            : (desc?.idolText || item.skill.name);
+          await playSkillCutin({
+            bannerText: "スキルカード発動！",
+            skill: item.skill,
+            effectText,
+            stateKey: `p5_cutin_${p.id}_${rev.slotRound}_${item.skill.instanceId || item.skill.id || item.mode}`
+          });
+        }
+
+        // 2) トレンドボーナス（次枠との通常ペア成立や遡り加点）が発生していれば控えめな中央通知を表示
+        const nextSlotDetail = p?.result?.slotDetails?.[rev.slotRound + 1];
+        const trendId = state.trend?.id;
+        const hasNextPairMatch = Boolean(
+          copiedSlot &&
+          nextSlotDetail &&
+          typeof isTrendPairMatch === "function" &&
+          isTrendPairMatch(trendId, copiedSlot.attr, nextSlotDetail.attr)
+        );
+        const retroBonus = Number(copiedSlot?.retroWildBonus || 0);
+
+        if (hasNextPairMatch || retroBonus > 0) {
+          const messages = [];
+          let ptsSum = 0;
+          if (hasNextPairMatch) {
+            messages.push(`次枠（${nextSlotDetail.label}）とトレンド連携成立`);
+            ptsSum += 2;
+          }
+          if (retroBonus > 0) {
+            messages.push(`ワイルド遡り補完成立`);
+            ptsSum += retroBonus;
+          }
+          await playTrendCutin({
+            title: "TREND BONUS",
+            message: `${state.trend?.name || "トレンド"}：${messages.join(" ＋ ")}`,
+            bonusText: `+${ptsSum} pt`
+          });
+        }
+      } finally {
+        rev.cutinPlaying = false;
+        render();
+        if (rev.autoMode && !rev.finishedAll) {
+          scheduleAutoAdvance();
+        }
+      }
     }
+
 
 
     // [NEW] プレイヤーにペナルティダイスを振る必要があるか判定
@@ -2396,10 +2657,10 @@ function getUsedCost(p) {
       return isGranted ? baseScore : Number(Math.max(0, baseScore - retroPts).toFixed(1));
     }
 
-    // [MODIFIED] 枠ごとの案内を挟みつつ、プレイヤー切り替え時も裏向き→表向き反転・遡りWild判定を行う
-    function advanceLiveRevealStep() {
+    // [MODIFIED] フェーズ5の進行ステップを進める（カットイン中は待機し、遡りWild発生時も通知）
+    async function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
-      if (!rev || rev.finishedAll) return;
+      if (!rev || rev.finishedAll || rev.cutinPlaying) return;
 
       if (rev.awaitingNextRound) {
         startNextLiveSlotRound();
@@ -2407,7 +2668,7 @@ function getUsedCost(p) {
       }
 
       if (rev.isSpinning) {
-        stopCurrentSlotDice();
+        await stopCurrentSlotDice();
         return;
       }
 
@@ -2421,6 +2682,16 @@ function getUsedCost(p) {
         addLog(
           `✨ ${actingPlayer.name} の第${retroInfo.triggerSlotNo}枠を契機に、第${retroInfo.targetSlotNo}枠（${retroInfo.targetLabel}）へ遡り +${retroInfo.retroPts}pt！`
         );
+        rev.cutinPlaying = true;
+        try {
+          await playTrendCutin({
+            title: "WILD RETRO COMBO",
+            message: `${actingPlayer.name} の第${retroInfo.targetSlotNo}枠へ遡り補完`,
+            bonusText: `+${retroInfo.retroPts} pt`
+          });
+        } finally {
+          rev.cutinPlaying = false;
+        }
       } else {
         rev.lastRetroNotice = null;
       }
@@ -2475,8 +2746,130 @@ function getUsedCost(p) {
     }
 
 
+    // [NEW] カットイン演出用スリープ
+    function waitCutinMs(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
 
-    // [MODIFIED] 自動送りタイマーのスケジュール（ダイス停止後の結果確認時間を確保）
+    // [NEW] カットイン用DOMコンテナを取得（なければ自動生成）
+    function ensureCutinLayer() {
+      let backdrop = document.getElementById("lhCutinBackdrop");
+      if (!backdrop) {
+        backdrop = document.createElement("div");
+        backdrop.id = "lhCutinBackdrop";
+        backdrop.className = "lh-cutin-backdrop";
+        backdrop.setAttribute("aria-live", "polite");
+        backdrop.innerHTML = `<div id="lhCutinContent"></div>`;
+        document.body.appendChild(backdrop);
+      }
+      const content = document.getElementById("lhCutinContent");
+      return { backdrop, content };
+    }
+
+    // [NEW] トレンドボーナス演出（控えめな中央枠）
+    async function playTrendCutin({ title = "TREND BONUS", message = "", bonusText = "" }) {
+      const { backdrop, content } = ensureCutinLayer();
+      content.innerHTML = `
+        <div class="lh-trend-toast">
+          <div class="lh-trend-toast-label">${escapeHtml(title)}</div>
+          <div class="lh-trend-toast-main">${escapeHtml(message)}</div>
+          ${bonusText ? `<div class="lh-trend-toast-pts">${escapeHtml(bonusText)}</div>` : ""}
+        </div>
+      `;
+      backdrop.classList.add("is-open");
+
+      await waitCutinMs(1250);
+      backdrop.classList.remove("is-open");
+      content.innerHTML = "";
+      await waitCutinMs(200);
+    }
+
+    // [NEW] スキルカード発動演出（見出し → 裏向き中カード → 表反転 →「使用した」→ 効果発動）
+    async function playSkillCutin({
+      bannerText = "スキルカード発動！",
+      skill = {},
+      effectText = "",
+      cardHtml = "",
+      stateKey = ""
+    }) {
+      const { backdrop, content } = ensureCutinLayer();
+      const skillName = escapeHtml(skill.name || "スキルカード");
+      const skillDesc = escapeHtml(
+        skill.flavorDesc ||
+          (typeof getSkillDescriptions === "function"
+            ? getSkillDescriptions(skill)?.slotText || getSkillDescriptions(skill)?.idolText || ""
+            : "")
+      );
+
+      const canUseCardUi =
+        typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+      const resolvedStateKey =
+        stateKey || `cutin_skill_${skill.instanceId || skill.id || "sk"}_${Date.now()}`;
+
+      const renderedCardHtml = cardHtml
+        ? cardHtml
+        : canUseCardUi
+          ? LivehouseCardUI.renderCard({
+              cardType: "skill",
+              data: skill,
+              size: "md",
+              stateKey: resolvedStateKey,
+              isFaceDown: false
+            })
+          : "";
+
+      const frontInner = renderedCardHtml
+        ? `<div class="lh-cutin-card-ui-wrap">${renderedCardHtml}</div>`
+        : `
+          <div class="lh-cutin-card-front-fallback">
+            <div class="lh-cutin-card-badge">SKILL</div>
+            <div class="lh-cutin-card-title">${skillName}</div>
+            <div class="lh-cutin-card-desc">${skillDesc}</div>
+          </div>
+        `;
+
+      content.innerHTML = `
+        <div class="lh-skill-cutin">
+          <div class="lh-skill-banner">${escapeHtml(bannerText)}</div>
+          <div class="lh-card-scene">
+            <div id="lhSkillCard3d" class="lh-card-3d">
+              <div class="lh-card-face lh-card-back">SKILL CARD</div>
+              <div class="lh-card-face lh-card-front">
+                ${frontInner}
+                <span id="lhSkillUsedBadge" class="lh-badge-used">使用した</span>
+              </div>
+            </div>
+          </div>
+          <div id="lhSkillEffectStatus" class="lh-effect-status">カードを確認中...</div>
+        </div>
+      `;
+      backdrop.classList.add("is-open");
+
+      await waitCutinMs(650);
+
+      const card3d = document.getElementById("lhSkillCard3d");
+      const statusEl = document.getElementById("lhSkillEffectStatus");
+      const usedBadge = document.getElementById("lhSkillUsedBadge");
+      if (card3d) card3d.classList.add("is-flipped");
+      if (statusEl) statusEl.textContent = "カードオープン！";
+      await waitCutinMs(550);
+
+      if (usedBadge) usedBadge.classList.add("is-visible");
+      if (statusEl) statusEl.textContent = `「${skillName}」を使用しました！`;
+      await waitCutinMs(600);
+
+      if (statusEl) {
+        statusEl.textContent = effectText ? `⚡ 効果発動：${effectText}` : "⚡ 効果発動！";
+      }
+      await waitCutinMs(1200);
+
+      backdrop.classList.remove("is-open");
+      content.innerHTML = "";
+      await waitCutinMs(200);
+    }
+
+
+    // [MODIFIED] 自動送りタイマーのスケジュール（カットイン中は待機・再スケジュール）
     function scheduleAutoAdvance() {
       if (state.autoPlayTimer) {
         clearTimeout(state.autoPlayTimer);
@@ -2485,11 +2878,22 @@ function getUsedCost(p) {
       const rev = state?.liveReveal;
       if (!rev || !rev.autoMode || rev.finishedAll) return;
 
-      // 回転中は 650ms、ダイス確定後の結果確認中は 2500ms 待機して結果を見やすくする
+      if (rev.cutinPlaying) {
+        state.autoPlayTimer = setTimeout(() => {
+          state.autoPlayTimer = null;
+          scheduleAutoAdvance();
+        }, 300);
+        return;
+      }
+
       const delay = rev.isSpinning ? 650 : 2500;
       state.autoPlayTimer = setTimeout(() => {
         state.autoPlayTimer = null;
         if (!state || state.phase !== 5 || !state.liveReveal || !state.liveReveal.autoMode) return;
+        if (state.liveReveal.cutinPlaying) {
+          scheduleAutoAdvance();
+          return;
+        }
         if (state.liveReveal.isSpinning) {
           stopCurrentSlotDice();
         } else {
@@ -2503,7 +2907,6 @@ function getUsedCost(p) {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll) return;
 
-      // すでに自動送り中の場合は解除して手動確認に戻せるようにすると操作しやすい
       if (rev.autoMode) {
         rev.autoMode = false;
         if (state.autoPlayTimer) {
@@ -2517,13 +2920,10 @@ function getUsedCost(p) {
 
       rev.autoMode = true;
       console.log("[enableLiveAutoMode] 自動送りモードへ切替");
-      if (!rev.isSpinning) {
-        scheduleAutoAdvance();
-      } else {
-        scheduleAutoAdvance();
-      }
+      scheduleAutoAdvance();
       render();
     }
+
 
 
     
@@ -3688,17 +4088,18 @@ function getUsedCost(p) {
             <div class="card-header">
               <h2 class="card-title">${headingText} — 第${rev.slotRound + 1}/${maxSlots}枠：${currentP.name}</h2>
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                <button class="${rev.autoMode ? "active-pill" : ""}" onclick="enableLiveAutoMode()">
+                <button class="${rev.autoMode ? "active-pill" : ""}" ${rev.cutinPlaying ? "disabled" : ""} onclick="enableLiveAutoMode()">
                   ${rev.autoMode ? "⏩ 自動送りモード中" : "⏩ 以降は自動送りに切替"}
                 </button>
                 ${currentSlot ? (
                   rev.isSpinning
-                    ? `<button class="primary" onclick="stopCurrentSlotDice()">🎲 サイコロを止めて第${rev.slotRound + 1}枠を確定！</button>`
-                    : `<button class="primary" onclick="advanceLiveRevealStep()">次の手番へ進む →</button>`
+                    ? `<button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="stopCurrentSlotDice()">🎲 サイコロを止めて第${rev.slotRound + 1}枠を確定！</button>`
+                    : `<button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="advanceLiveRevealStep()">次の手番へ進む →</button>`
                 ) : `
-                  <button class="primary" onclick="advanceLiveRevealStep()">（この枠なし）次へ進む →</button>
+                  <button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="advanceLiveRevealStep()">（この枠なし）次へ進む →</button>
                 `}
               </div>
+
             </div>
 
             ${rev.lastRetroNotice ? `
@@ -4050,6 +4451,132 @@ function getUsedCost(p) {
       `;
       backdrop.dataset.modalMode = "hand";
       backdrop.classList.add("is-open");
+    }
+
+    // [NEW] カットイン演出用スリープ
+    function waitCutinMs(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    // [NEW] カットイン用DOMコンテナを取得（なければ自動生成）
+    function ensureCutinLayer() {
+      let backdrop = document.getElementById("lhCutinBackdrop");
+      if (!backdrop) {
+        backdrop = document.createElement("div");
+        backdrop.id = "lhCutinBackdrop";
+        backdrop.className = "lh-cutin-backdrop";
+        backdrop.setAttribute("aria-live", "polite");
+        backdrop.innerHTML = `<div id="lhCutinContent"></div>`;
+        document.body.appendChild(backdrop);
+      }
+      const content = document.getElementById("lhCutinContent");
+      return { backdrop, content };
+    }
+
+    // [NEW] トレンドボーナス演出（控えめな中央枠）
+    async function playTrendCutin({ title = "TREND BONUS", message = "", bonusText = "" }) {
+      const { backdrop, content } = ensureCutinLayer();
+      content.innerHTML = `
+        <div class="lh-trend-toast">
+          <div class="lh-trend-toast-label">${escapeHtml(title)}</div>
+          <div class="lh-trend-toast-main">${escapeHtml(message)}</div>
+          ${bonusText ? `<div class="lh-trend-toast-pts">${escapeHtml(bonusText)}</div>` : ""}
+        </div>
+      `;
+      backdrop.classList.add("is-open");
+
+      await waitCutinMs(1250);
+      backdrop.classList.remove("is-open");
+      content.innerHTML = "";
+      await waitCutinMs(200);
+    }
+
+    // [MODIFIED] スキルカード発動演出（表面で LivehouseCardUI.renderCard(size: "md") を利用可能）
+    async function playSkillCutin({
+      bannerText = "スキルカード発動！",
+      skill = {},
+      effectText = "",
+      cardHtml = "",
+      stateKey = ""
+    }) {
+      const { backdrop, content } = ensureCutinLayer();
+      const skillName = escapeHtml(skill.name || "スキルカード");
+      const skillDesc = escapeHtml(
+        skill.flavorDesc ||
+          (typeof getSkillDescriptions === "function"
+            ? getSkillDescriptions(skill)?.slotText || getSkillDescriptions(skill)?.idolText || ""
+            : "")
+      );
+
+      const canUseCardUi =
+        typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+      const resolvedStateKey =
+        stateKey || `cutin_skill_${skill.instanceId || skill.id || "sk"}_${Date.now()}`;
+
+      const renderedCardHtml = cardHtml
+        ? cardHtml
+        : canUseCardUi
+          ? LivehouseCardUI.renderCard({
+              cardType: "skill",
+              data: skill,
+              size: "md",
+              stateKey: resolvedStateKey,
+              isFaceDown: false
+            })
+          : "";
+
+      const frontInner = renderedCardHtml
+        ? `<div class="lh-cutin-card-ui-wrap">${renderedCardHtml}</div>`
+        : `
+          <div class="lh-cutin-card-front-fallback">
+            <div class="lh-cutin-card-badge">SKILL</div>
+            <div class="lh-cutin-card-title">${skillName}</div>
+            <div class="lh-cutin-card-desc">${skillDesc}</div>
+          </div>
+        `;
+
+      content.innerHTML = `
+        <div class="lh-skill-cutin">
+          <div class="lh-skill-banner">${escapeHtml(bannerText)}</div>
+          <div class="lh-card-scene">
+            <div id="lhSkillCard3d" class="lh-card-3d">
+              <div class="lh-card-face lh-card-back">SKILL CARD</div>
+              <div class="lh-card-face lh-card-front">
+                ${frontInner}
+                <span id="lhSkillUsedBadge" class="lh-badge-used">使用した</span>
+              </div>
+            </div>
+          </div>
+          <div id="lhSkillEffectStatus" class="lh-effect-status">カードを確認中...</div>
+        </div>
+      `;
+      backdrop.classList.add("is-open");
+
+      // 1. 裏向きのまま少し表示
+      await waitCutinMs(650);
+
+      // 2. 表向きへ反転
+      const card3d = document.getElementById("lhSkillCard3d");
+      const statusEl = document.getElementById("lhSkillEffectStatus");
+      const usedBadge = document.getElementById("lhSkillUsedBadge");
+      if (card3d) card3d.classList.add("is-flipped");
+      if (statusEl) statusEl.textContent = "カードオープン！";
+      await waitCutinMs(550);
+
+      // 3. 「使用した」表示
+      if (usedBadge) usedBadge.classList.add("is-visible");
+      if (statusEl) statusEl.textContent = `「${skillName}」を使用しました！`;
+      await waitCutinMs(600);
+
+      // 4. 効果発動
+      if (statusEl) {
+        statusEl.textContent = effectText ? `⚡ 効果発動：${effectText}` : "⚡ 効果発動！";
+      }
+      await waitCutinMs(1200);
+
+      backdrop.classList.remove("is-open");
+      content.innerHTML = "";
+      await waitCutinMs(200);
     }
 
 
