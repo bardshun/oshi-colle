@@ -1,4 +1,4 @@
-console.log("LivehouseCardUI v1.1")
+console.log("LivehouseCardUI v1.2")
 const LivehouseCardUI = (() => {
   const DEFAULT_BACK_IMAGE = "card-back.jpg";
   const ATTR_LABEL_MAP = {
@@ -111,6 +111,7 @@ const LivehouseCardUI = (() => {
   }
 
   // [NEW] アイドルデータから所属グループ名を解決するヘルパー
+  // [MODIFIED] 未定義グローバル参照による例外を防ぐ resolveIdolGroupLabel
   function resolveIdolGroupLabel(idolData) {
     if (!idolData) return "未所属";
     if (typeof idolData.groupName === "string" && idolData.groupName.trim()) {
@@ -125,14 +126,15 @@ const LivehouseCardUI = (() => {
         const found = getGroup(groupId);
         if (found?.name) return found.name;
       }
-      const pool = Array.isArray(state?.groups)
-        ? state.groups
-        : (Array.isArray(GROUPS) ? GROUPS : []);
+      const fallbackGroups =
+        typeof GROUPS !== "undefined" && Array.isArray(GROUPS) ? GROUPS : [];
+      const pool = Array.isArray(state?.groups) ? state.groups : fallbackGroups;
       const matched = pool.find((g) => String(g.id) === String(groupId));
       if (matched?.name) return matched.name;
     }
     return "未所属";
   }
+
 
   function renderFrontFace(cardType, data, size) {
     const name = escapeHtml(data.name || "無題カード");

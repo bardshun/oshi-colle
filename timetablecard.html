@@ -439,27 +439,14 @@
       border-bottom: 2px solid #ff6ec7;
     }
 
-    .lh-card-scene {
+    /* [MODIFIED] LivehouseCardUI と衝突しないカットイン専用3DカードCSS */
+    .lh-cutin-card-scene {
       width: 180px;
       height: 248px;
       perspective: 900px;
     }
-    .lh-cutin-card-ui-wrap {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: stretch;
-      justify-content: center;
-    }
 
-    .lh-cutin-card-ui-wrap > * {
-      width: 100%;
-      height: 100%;
-    }
-
-
-
-    .lh-card-3d {
+    .lh-cutin-card-3d {
       width: 100%;
       height: 100%;
       position: relative;
@@ -467,11 +454,11 @@
       transition: transform 0.55s cubic-bezier(0.22, 0.85, 0.36, 1);
     }
 
-    .lh-card-3d.is-flipped {
+    .lh-cutin-card-3d.is-flipped {
       transform: rotateY(180deg);
     }
 
-    .lh-card-face {
+    .lh-cutin-card-face {
       position: absolute;
       inset: 0;
       backface-visibility: hidden;
@@ -480,7 +467,7 @@
       overflow: hidden;
     }
 
-    .lh-card-back {
+    .lh-cutin-card-back {
       background: repeating-linear-gradient(
         45deg,
         rgba(184, 107, 255, 0.25),
@@ -496,77 +483,10 @@
       color: #e6d6ff;
     }
 
-    .lh-card-front {
+    .lh-cutin-card-front {
       transform: rotateY(180deg);
       background: linear-gradient(160deg, #272042 0%, #171b2c 100%);
       border: 2px solid #b86bff;
-    }
-
-    .lh-cutin-card-front-fallback {
-      height: 100%;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-
-    .lh-cutin-card-badge {
-      align-self: flex-start;
-      font-size: 0.7rem;
-      font-weight: 800;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(184, 107, 255, 0.25);
-      color: #e7c9ff;
-    }
-
-    .lh-cutin-card-title {
-      font-size: 1rem;
-      font-weight: 800;
-      margin-top: 6px;
-    }
-
-    .lh-cutin-card-desc {
-      font-size: 0.8rem;
-      line-height: 1.4;
-      color: #dbe2f7;
-      background: rgba(0, 0, 0, 0.25);
-      border-radius: 8px;
-      padding: 8px;
-    }
-    .lh-badge-used {
-      top: 6px;
-      right: 6px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-    }
-    .lh-badge-used {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      font-size: 0.72rem;
-      font-weight: 800;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(56, 217, 150, 0.25);
-      color: #38d996;
-      border: 1px solid rgba(56, 217, 150, 0.65);
-      opacity: 0;
-      transform: scale(0.85);
-      transition: opacity 0.25s ease, transform 0.25s ease;
-      z-index: 2;
-    }
-
-    .lh-badge-used.is-visible {
-      opacity: 1;
-      transform: scale(1);
-    }
-
-    .lh-effect-status {
-      min-height: 24px;
-      font-size: 0.92rem;
-      font-weight: 700;
-      color: #38d996;
-      text-align: center;
     }
 
   </style>
@@ -575,7 +495,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.30 MASTER SYNC</span>
+      <span class="brand-badge">v4.31 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -2784,7 +2704,7 @@ function getUsedCost(p) {
       await waitCutinMs(200);
     }
 
-    // [NEW] スキルカード発動演出（見出し → 裏向き中カード → 表反転 →「使用した」→ 効果発動）
+    // [MODIFIED] カットイン専用クラス（.lh-cutin-3d / .lh-cutin-face / .lh-cutin-front）を使う playSkillCutin
     async function playSkillCutin({
       bannerText = "スキルカード発動！",
       skill = {},
@@ -2831,10 +2751,10 @@ function getUsedCost(p) {
       content.innerHTML = `
         <div class="lh-skill-cutin">
           <div class="lh-skill-banner">${escapeHtml(bannerText)}</div>
-          <div class="lh-card-scene">
-            <div id="lhSkillCard3d" class="lh-card-3d">
-              <div class="lh-card-face lh-card-back">SKILL CARD</div>
-              <div class="lh-card-face lh-card-front">
+          <div class="lh-cutin-card-scene">
+            <div id="lhSkillCard3d" class="lh-cutin-card-3d">
+              <div class="lh-cutin-card-face lh-cutin-card-back">SKILL CARD</div>
+              <div class="lh-cutin-card-face lh-cutin-card-front">
                 ${frontInner}
                 <span id="lhSkillUsedBadge" class="lh-badge-used">使用した</span>
               </div>
@@ -2867,6 +2787,7 @@ function getUsedCost(p) {
       content.innerHTML = "";
       await waitCutinMs(200);
     }
+
 
 
     // [MODIFIED] 自動送りタイマーのスケジュール（カットイン中は待機・再スケジュール）
