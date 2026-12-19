@@ -422,16 +422,20 @@
       font-weight: 700;
     }
 
+    /* [MODIFIED] 縦並びの間隔を確保し、カードのはみ出しによる重なりを防ぐ */
     .lh-skill-cutin {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 14px;
+      gap: 20px;
       color: #f3f5fb;
+      max-width: 92vw;
     }
 
     .lh-skill-banner {
-      font-size: clamp(1.5rem, 4vw, 2.2rem);
+      position: relative;
+      z-index: 2;
+      font-size: clamp(1.4rem, 4vw, 2rem);
       font-weight: 900;
       color: #fff;
       text-shadow: 0 0 18px rgba(184, 107, 255, 0.85), 0 3px 10px rgba(0, 0, 0, 0.8);
@@ -439,11 +443,14 @@
       border-bottom: 2px solid #ff6ec7;
     }
 
-    /* [MODIFIED] LivehouseCardUI と衝突しないカットイン専用3DカードCSS */
+    /* LivehouseCardUI の md カードがはみ出ないよう overflow と flex 縮小を防止 */
     .lh-cutin-card-scene {
+      position: relative;
+      flex-shrink: 0;
       width: 180px;
-      height: 248px;
+      height: 252px;
       perspective: 900px;
+      z-index: 1;
     }
 
     .lh-cutin-card-3d {
@@ -483,7 +490,6 @@
       color: #e6d6ff;
     }
 
-    /* [MODIFIED] カットイン表面（表向きカード）を中央に配置 */
     .lh-cutin-card-front {
       transform: rotateY(180deg);
       background: linear-gradient(160deg, #272042 0%, #171b2c 100%);
@@ -499,17 +505,33 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
     }
 
+    /* 内部カードが外枠より大きい場合に縮小して収める */
     .lh-cutin-card-ui-wrap > * {
       position: relative !important;
       top: auto !important;
       left: auto !important;
       right: auto !important;
       bottom: auto !important;
-      margin: 0 auto !important;
-      max-width: 100%;
-      max-height: 100%;
+      margin: 0 !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
+      box-sizing: border-box !important;
+    }
+
+    .lh-effect-status {
+      position: relative;
+      z-index: 2;
+      min-height: 24px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #38d996;
+      text-align: center;
+      background: rgba(15, 17, 26, 0.72);
+      padding: 4px 12px;
+      border-radius: 8px;
     }
 
 
@@ -519,7 +541,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.33 MASTER SYNC</span>
+      <span class="brand-badge">v4.34 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
