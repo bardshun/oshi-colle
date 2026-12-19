@@ -422,41 +422,45 @@
       font-weight: 700;
     }
 
-    /* [MODIFIED] スキルカットイン全体の縦並び・余白を十分に確保 */
+    /* [MODIFIED] カード発動 / カードの絵 / 効果の説明 を間隔をあけて縦並び */
     .lh-skill-cutin {
+      position: relative;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 12px;
+      gap: 24px;
       color: #f3f5fb;
-      max-width: 92vw;
-      padding: 8px 0;
+      width: 100%;
+      max-width: 360px;
+      padding: 16px;
     }
 
+    /* 1段目：カード発動 */
     .lh-skill-banner {
       position: relative;
-      z-index: 3;
-      flex-shrink: 0;
-      font-size: clamp(1.25rem, 3.6vw, 1.8rem);
+      z-index: 4;
+      flex: 0 0 auto;
+      margin: 0;
+      font-size: clamp(1.3rem, 4vw, 1.8rem);
       font-weight: 900;
       line-height: 1.25;
-      color: #fff;
-      text-shadow: 0 0 18px rgba(184, 107, 255, 0.85), 0 3px 10px rgba(0, 0, 0, 0.85);
-      padding: 2px 14px 6px;
+      color: #ffffff;
+      text-shadow: 0 0 16px rgba(184, 107, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.9);
+      padding: 4px 16px 8px;
       border-bottom: 2px solid #ff6ec7;
-      margin: 0;
+      text-align: center;
     }
 
-    /* カード本体（mdサイズ）を余裕を持って収める */
+    /* 2段目：カードの絵（3D反転コンテナ） */
     .lh-cutin-card-scene {
       position: relative;
-      flex-shrink: 0;
-      width: 196px;
-      height: 274px;
+      flex: 0 0 auto;
+      width: 184px;
+      height: 256px;
       perspective: 900px;
-      z-index: 2;
-      margin: 2px 0;
+      z-index: 3;
+      margin: 0;
     }
 
     .lh-cutin-card-3d {
@@ -464,6 +468,7 @@
       width: 100%;
       height: 100%;
       transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
       transition: transform 0.55s cubic-bezier(0.22, 0.85, 0.36, 1);
     }
 
@@ -474,6 +479,8 @@
     .lh-cutin-card-face {
       position: absolute;
       inset: 0;
+      width: 100%;
+      height: 100%;
       backface-visibility: hidden;
       -webkit-backface-visibility: hidden;
       border-radius: 12px;
@@ -483,17 +490,20 @@
     .lh-cutin-card-back {
       background: repeating-linear-gradient(
         45deg,
-        rgba(184, 107, 255, 0.25),
-        rgba(184, 107, 255, 0.25) 8px,
-        rgba(32, 37, 58, 0.96) 8px,
-        rgba(32, 37, 58, 0.96) 16px
+        rgba(184, 107, 255, 0.28),
+        rgba(184, 107, 255, 0.28) 8px,
+        rgba(30, 35, 56, 0.96) 8px,
+        rgba(30, 35, 56, 0.96) 16px
       );
-      border: 2px solid rgba(255, 255, 255, 0.22);
+      border: 2px solid rgba(255, 255, 255, 0.28);
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 800;
-      color: #e6d6ff;
+      font-size: 0.95rem;
+      letter-spacing: 0.06em;
+      color: #efe2ff;
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.55);
     }
 
     .lh-cutin-card-front {
@@ -503,6 +513,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      box-shadow: 0 12px 26px rgba(0, 0, 0, 0.6);
     }
 
     .lh-cutin-card-ui-wrap {
@@ -521,29 +532,29 @@
       left: auto !important;
       right: auto !important;
       bottom: auto !important;
-      margin: 0 !important;
+      margin: 0 auto !important;
       max-width: 100% !important;
       max-height: 100% !important;
       box-sizing: border-box !important;
     }
 
-    /* 「使用した」バッジはカード表面の右上（またはカード直上）に固定 */
+    /* 「使用した」バッジはカード表面（.lh-cutin-card-front）の右上に固定 */
     .lh-badge-used {
       position: absolute;
       top: 8px;
       right: 8px;
       left: auto;
       bottom: auto;
-      z-index: 10;
+      z-index: 20;
       font-size: 0.72rem;
       font-weight: 800;
       line-height: 1;
       padding: 4px 8px;
       border-radius: 999px;
-      background: rgba(20, 24, 38, 0.92);
+      background: rgba(18, 22, 36, 0.95);
       color: #38d996;
       border: 1px solid #38d996;
-      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.65);
       opacity: 0;
       transform: scale(0.85);
       transition: opacity 0.25s ease, transform 0.25s ease;
@@ -555,21 +566,25 @@
       transform: scale(1);
     }
 
+    /* 3段目：効果の説明 */
     .lh-effect-status {
       position: relative;
-      z-index: 3;
-      flex-shrink: 0;
-      min-height: 28px;
+      z-index: 4;
+      flex: 0 0 auto;
+      width: 100%;
+      min-height: 38px;
+      margin: 0;
       font-size: 0.92rem;
       font-weight: 700;
+      line-height: 1.45;
       color: #38d996;
       text-align: center;
-      background: rgba(15, 17, 26, 0.88);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      padding: 5px 14px;
-      border-radius: 8px;
-      margin-top: 2px;
+      background: rgba(15, 17, 26, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 8px 14px;
+      border-radius: 10px;
     }
+
 
 
 
@@ -579,7 +594,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.35 MASTER SYNC</span>
+      <span class="brand-badge">v4.36 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -2797,9 +2812,9 @@ function getUsedCost(p) {
       await waitCutinMs(200);
     }
 
-    // [MODIFIED] カットイン専用クラス（.lh-cutin-3d / .lh-cutin-face / .lh-cutin-front）を使う playSkillCutin
+    // [MODIFIED] 「カード発動」→「カードの絵（裏→表反転＋使用した）」→「効果の説明」を間隔を空けて表示
     async function playSkillCutin({
-      bannerText = "スキルカード発動！",
+      bannerText = "カード発動",
       skill = {},
       effectText = "",
       cardHtml = "",
@@ -2864,7 +2879,7 @@ function getUsedCost(p) {
       const statusEl = document.getElementById("lhSkillEffectStatus");
       const usedBadge = document.getElementById("lhSkillUsedBadge");
       if (card3d) card3d.classList.add("is-flipped");
-      if (statusEl) statusEl.textContent = "カードオープン！";
+      if (statusEl) statusEl.textContent = `「${skillName}」オープン！`;
       await waitCutinMs(550);
 
       if (usedBadge) usedBadge.classList.add("is-visible");
@@ -2872,7 +2887,7 @@ function getUsedCost(p) {
       await waitCutinMs(600);
 
       if (statusEl) {
-        statusEl.textContent = effectText ? `⚡ 効果発動：${effectText}` : "⚡ 効果発動！";
+        statusEl.textContent = effectText ? `⚡ 効果：${effectText}` : "⚡ 効果発動！";
       }
       await waitCutinMs(1200);
 
@@ -2880,6 +2895,7 @@ function getUsedCost(p) {
       content.innerHTML = "";
       await waitCutinMs(200);
     }
+
 
 
 
