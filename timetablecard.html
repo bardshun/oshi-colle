@@ -422,41 +422,47 @@
       font-weight: 700;
     }
 
-    /* [MODIFIED] 縦並びの間隔を確保し、カードのはみ出しによる重なりを防ぐ */
+    /* [MODIFIED] スキルカットイン全体の縦並び・余白を十分に確保 */
     .lh-skill-cutin {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 20px;
+      justify-content: center;
+      gap: 12px;
       color: #f3f5fb;
       max-width: 92vw;
+      padding: 8px 0;
     }
 
     .lh-skill-banner {
       position: relative;
-      z-index: 2;
-      font-size: clamp(1.4rem, 4vw, 2rem);
+      z-index: 3;
+      flex-shrink: 0;
+      font-size: clamp(1.25rem, 3.6vw, 1.8rem);
       font-weight: 900;
+      line-height: 1.25;
       color: #fff;
-      text-shadow: 0 0 18px rgba(184, 107, 255, 0.85), 0 3px 10px rgba(0, 0, 0, 0.8);
-      padding: 4px 16px;
+      text-shadow: 0 0 18px rgba(184, 107, 255, 0.85), 0 3px 10px rgba(0, 0, 0, 0.85);
+      padding: 2px 14px 6px;
       border-bottom: 2px solid #ff6ec7;
+      margin: 0;
     }
 
-    /* LivehouseCardUI の md カードがはみ出ないよう overflow と flex 縮小を防止 */
+    /* カード本体（mdサイズ）を余裕を持って収める */
     .lh-cutin-card-scene {
       position: relative;
       flex-shrink: 0;
-      width: 180px;
-      height: 252px;
+      width: 196px;
+      height: 274px;
       perspective: 900px;
-      z-index: 1;
+      z-index: 2;
+      margin: 2px 0;
     }
 
     .lh-cutin-card-3d {
+      position: relative;
       width: 100%;
       height: 100%;
-      position: relative;
       transform-style: preserve-3d;
       transition: transform 0.55s cubic-bezier(0.22, 0.85, 0.36, 1);
     }
@@ -500,6 +506,7 @@
     }
 
     .lh-cutin-card-ui-wrap {
+      position: relative;
       width: 100%;
       height: 100%;
       display: flex;
@@ -508,7 +515,6 @@
       overflow: hidden;
     }
 
-    /* 内部カードが外枠より大きい場合に縮小して収める */
     .lh-cutin-card-ui-wrap > * {
       position: relative !important;
       top: auto !important;
@@ -521,18 +527,50 @@
       box-sizing: border-box !important;
     }
 
+    /* 「使用した」バッジはカード表面の右上（またはカード直上）に固定 */
+    .lh-badge-used {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      left: auto;
+      bottom: auto;
+      z-index: 10;
+      font-size: 0.72rem;
+      font-weight: 800;
+      line-height: 1;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(20, 24, 38, 0.92);
+      color: #38d996;
+      border: 1px solid #38d996;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      transform: scale(0.85);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      pointer-events: none;
+    }
+
+    .lh-badge-used.is-visible {
+      opacity: 1;
+      transform: scale(1);
+    }
+
     .lh-effect-status {
       position: relative;
-      z-index: 2;
-      min-height: 24px;
-      font-size: 0.95rem;
+      z-index: 3;
+      flex-shrink: 0;
+      min-height: 28px;
+      font-size: 0.92rem;
       font-weight: 700;
       color: #38d996;
       text-align: center;
-      background: rgba(15, 17, 26, 0.72);
-      padding: 4px 12px;
+      background: rgba(15, 17, 26, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 5px 14px;
       border-radius: 8px;
+      margin-top: 2px;
     }
+
 
 
   </style>
@@ -541,7 +579,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.34 MASTER SYNC</span>
+      <span class="brand-badge">v4.35 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
