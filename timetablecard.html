@@ -588,7 +588,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.38 MASTER SYNC</span>
+      <span class="brand-badge">v4.39 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -4577,7 +4577,7 @@ function getUsedCost(p) {
       backdrop.classList.add("is-open");
 
       // 1. 裏向きのまま少し表示
-      await waitCutinMs(650);
+      await waitCutinMs(10650);
 
       // 2. 表向きへ反転
       const card3d = document.getElementById("lhSkillCard3d");
@@ -4613,6 +4613,79 @@ function getUsedCost(p) {
     });
 
     render()
+
+// [NEW] デバッグ用：カットイン（スキル発動 / トレンド通知）を単体呼び出しするフローティングバー
+function ensureCutinDebugBar() {
+  if (document.getElementById("lhCutinDebugBar")) return;
+
+  const bar = document.createElement("div");
+  bar.id = "lhCutinDebugBar";
+  bar.style.cssText = [
+    "position:fixed",
+    "right:12px",
+    "bottom:12px",
+    "z-index:10000",
+    "display:flex",
+    "gap:6px",
+    "flex-wrap:wrap",
+    "background:rgba(15,18,30,0.92)",
+    "border:1px solid rgba(184,107,255,0.55)",
+    "border-radius:10px",
+    "padding:6px 8px",
+    "box-shadow:0 8px 20px rgba(0,0,0,0.45)",
+    "font-size:12px"
+  ].join(";");
+
+  const sampleSkill =
+    state?.skillDeck?.[0] ||
+    state?.players?.[0]?.ownedSkills?.[0] || {
+      id: "debug_skill_1",
+      name: "コール＆レスポンス",
+      flavorDesc: "観客と一体になって盛り上げるライブスキル"
+    };
+
+  bar.innerHTML = `
+    <span style="color:#c4b5fd;font-weight:700;align-self:center;padding:0 4px;">DEBUG</span>
+    <button type="button" id="lhDebugSkillCutinBtn" style="padding:4px 8px;border-radius:6px;cursor:pointer;">
+      スキルカットイン
+    </button>
+    <button type="button" id="lhDebugTrendCutinBtn" style="padding:4px 8px;border-radius:6px;cursor:pointer;">
+      トレンドカットイン
+    </button>
+  `;
+
+  document.body.appendChild(bar);
+
+  document.getElementById("lhDebugSkillCutinBtn").addEventListener("click", async () => {
+    const targetSkill =
+      state?.skillDeck?.[0] ||
+      state?.players?.[0]?.ownedSkills?.[0] ||
+      sampleSkill;
+    const desc =
+      typeof getSkillDescriptions === "function" ? getSkillDescriptions(targetSkill) : null;
+    await playSkillCutin({
+      bannerText: "スキルカード発動！",
+      skill: targetSkill,
+      effectText: desc?.slotText || desc?.idolText || targetSkill.flavorDesc || "配置枠のダイス出目に +1",
+      stateKey: `debug_cutin_${Date.now()}`
+    });
+  });
+
+  document.getElementById("lhDebugTrendCutinBtn").addEventListener("click", async () => {
+    await playTrendCutin({
+      title: "TREND BONUS",
+      message: `${state?.trend?.name || "本日のトレンド"}：トレンド連携成立`,
+      bonusText: "+2 pt"
+    });
+  });
+}
+
+// ページ読み込み後にデバッグバーを表示
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", ensureCutinDebugBar);
+} else {
+  ensureCutinDebugBar();
+}
 
   </script>
 </body>
