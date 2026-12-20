@@ -422,18 +422,30 @@
       font-weight: 700;
     }
 
-    /* [MODIFIED] 上：カード発動 ／ 中：カード ／ 下：効果の説明 を重ならず縦並び */
+    /* [MODIFIED] 横幅は抑えつつ、縦方向の余白と高さを確保 */
+    #lhCutinContent {
+      width: 100%;
+      max-width: 340px;
+      min-height: 70vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+
     .lh-skill-cutin {
       position: relative;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      gap: 22px;
-      color: #f3f5fb;
+      justify-content: space-between;
+      gap: 32px;
       width: 100%;
-      max-width: 360px;
-      padding: 12px 16px;
+      max-width: 320px;
+      min-height: 460px;
+      padding: 24px 14px;
+      color: #f3f5fb;
+      border : none;
       box-sizing: border-box;
     }
 
@@ -452,15 +464,15 @@
       text-align: center;
     }
 
-    /* カード全体を1枚のカードとして見せる3Dコンテナ */
+    /* カード枠も横幅より縦長感を強める（例：184px × 276px） */
     .lh-cutin-card-scene {
       position: relative;
       flex: 0 0 auto;
-      width: 210px;
-      height: 364px;
+      width: 184px;
+      height: 276px;
       perspective: 900px;
       z-index: 3;
-      margin: 0;
+      margin: 4px 0;
     }
 
     .lh-cutin-card-3d {
@@ -562,23 +574,25 @@
       transform: scale(1);
     }
 
-    /* 下：効果の説明（枠線なし・すっきり表示） */
+    /* 下部ステータス（効果説明）も縦にゆとりを持たせる */
     .lh-effect-status {
       position: relative;
       z-index: 4;
       flex: 0 0 auto;
       width: 100%;
-      min-height: 32px;
+      max-width: 280px;
+      min-height: 52px;
       margin: 0;
       font-size: 0.92rem;
       font-weight: 700;
-      line-height: 1.45;
+      line-height: 1.5;
       color: #38d996;
       text-align: center;
-      background: rgba(15, 17, 26, 0.75);
+      background: rgba(15, 17, 26, 0.78);
       border: none;
-      padding: 6px 12px;
-      border-radius: 8px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      box-sizing: border-box;
     }
 
 
@@ -588,7 +602,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.39 MASTER SYNC</span>
+      <span class="brand-badge">v4.40 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -4562,10 +4576,10 @@ function getUsedCost(p) {
       content.innerHTML = `
         <div class="lh-skill-cutin">
           <div class="lh-skill-banner">${escapeHtml(bannerText)}</div>
-          <div class="lh-card-scene">
-            <div id="lhSkillCard3d" class="lh-card-3d">
-              <div class="lh-card-face lh-card-back">SKILL CARD</div>
-              <div class="lh-card-face lh-card-front">
+          <div class="lh-cutin-card-scene">
+            <div id="lhSkillCard3d" class="lh-cutin-card-3d">
+              <div class="lh-cutin-card-face lh-cutin-card-back">SKILL CARD</div>
+              <div class="lh-cutin-card-face lh-cutin-card-front">
                 ${frontInner}
                 <span id="lhSkillUsedBadge" class="lh-badge-used">使用した</span>
               </div>
@@ -4574,10 +4588,11 @@ function getUsedCost(p) {
           <div id="lhSkillEffectStatus" class="lh-effect-status">カードを確認中...</div>
         </div>
       `;
+
       backdrop.classList.add("is-open");
 
       // 1. 裏向きのまま少し表示
-      await waitCutinMs(10650);
+      await waitCutinMs(650);
 
       // 2. 表向きへ反転
       const card3d = document.getElementById("lhSkillCard3d");
@@ -4615,6 +4630,7 @@ function getUsedCost(p) {
     render()
 
 // [NEW] デバッグ用：カットイン（スキル発動 / トレンド通知）を単体呼び出しするフローティングバー
+/*
 function ensureCutinDebugBar() {
   if (document.getElementById("lhCutinDebugBar")) return;
 
@@ -4686,6 +4702,7 @@ if (document.readyState === "loading") {
 } else {
   ensureCutinDebugBar();
 }
+*/
 
   </script>
 </body>
