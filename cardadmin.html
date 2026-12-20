@@ -336,129 +336,108 @@
         { id: "v_mid_1", name: "HALL CROSS", size: "中", maxSlots: 4, budget: 11, cap: 32, enabled: true },
         { id: "v_large_1", name: "GRAND ARENA", size: "大", maxSlots: 5, budget: 16, cap: 44, enabled: true }
       ],
+      
+      // [MODIFIED] 新しい効果パラメータ体系（ソロ出撃時／所属グループ配置時／枠付与）に合わせたデフォルトスキル定義
       skills: [
-      {
-        id: "sk_1",
-        name: "コール＆レスポンス",
-        flavorDesc: "最前の常連と事前に掛け合いを合わせ、会場の熱量を一気に引き上げる定番の煽り構成。",
-        deckCount: 3, // よく出る基本カード
-        instantDesc: "競り同点ダイスに +1 補正",
-        idolAttachDesc: "推しグループ配置時の推しボーナス +1",
-        slotAttachDesc: "配置枠のダイス出目に +1",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 1,
-          idolGroupBonus: 1,
-          slotDieBonus: 1
+        {
+          id: "sk_1",
+          name: "コール＆レスポンス",
+          flavorDesc: "最前の常連と事前に掛け合いを合わせ、会場の熱量を一気に引き上げる定番の煽り構成。",
+          deckCount: 3, // よく出る基本カード
+          enabled: true,
+          effects: {
+            instantDiceBonus: 1,
+            idolGroupDieBonus: 1,
+            slotDieBonus: 1
+          }
+        },
+        {
+          id: "sk_2",
+          name: "鉄板セトリ保証",
+          flavorDesc: "どんな客層やハコでも外さない鉄板の流れを組み、大コケを確実に防ぐ堅実プラン。",
+          deckCount: 3, // よく出る基本カード
+          enabled: true,
+          effects: {
+            instantDiceBonus: 1,
+            idolSoloDieBonus: 1,
+            slotMinDie: 3
+          }
+        },
+        {
+          id: "sk_3",
+          name: "エモい転換演出",
+          flavorDesc: "照明とSEの繋ぎを工夫して空気を一変させ、観客の感情を揺さぶる演出プラン。",
+          deckCount: 2, // 中くらいの出現頻度
+          enabled: true,
+          effects: {
+            instantDiceBonus: 2,
+            idolGroupDieBonus: 2,
+            slotDieBonus: 2
+          }
+        },
+        {
+          id: "sk_4",
+          name: "アンコール煽り",
+          flavorDesc: "本編終わりの余韻を逃さず拍手を繋ぎ、場の盛り上がりを加速させる。",
+          deckCount: 2, // 中くらいの出現頻度
+          enabled: true,
+          effects: {
+            instantDiceBonus: 1,
+            idolSoloMinDie: 3,
+            slotDieBonus: 1,
+            slotMultBonus: 0.1
+          }
+        },
+        {
+          id: "sk_5",
+          name: "ギャラ圧縮交渉",
+          flavorDesc: "「次回も必ず使うので！」と現場の交渉力で出演コストを削り、予算枠を捻出する。",
+          deckCount: 3, // コスト調整の要なのでやや出やすく
+          enabled: true,
+          effects: {
+            instantDiceBonus: 1,
+            idolGroupCostDelta: -1,
+            slotCostDelta: -1
+          }
+        },
+        {
+          id: "sk_6",
+          name: "セトリ枠拡張",
+          flavorDesc: "タイムテーブルの尺と枠配分をギリギリまで押し広げ、想定以上のボリュームを盛る。",
+          deckCount: 2,
+          enabled: true,
+          effects: {
+            instantDiceBonus: 1,
+            idolSoloCostDelta: 1,
+            slotCostDelta: 1
+          }
+        },
+        {
+          id: "sk_7",
+          name: "遠征ホーム化",
+          flavorDesc: "アウェイのステージでも独自の空気を作り、ハコ規模の差によるダイス減少を抑える。",
+          deckCount: 2,
+          enabled: true,
+          effects: {
+            instantDiceBonus: 1,
+            idolGroupMinDice: 2,
+            slotForceDice: 3
+          }
+        },
+        {
+          id: "sk_8",
+          name: "クロスオーバー演出",
+          flavorDesc: "異なるカラーやジャンルのグループ同士を自然に繋ぎ、会場全体のコンボを成立させる。",
+          deckCount: 1, // 強力なコンボ接続カードは少なめ（1枚）
+          enabled: true,
+          effects: {
+            instantDiceBonus: 2,
+            idolGroupOverrideAttr: "Wild",
+            slotOverrideAttr: "Wild"
+          }
         }
-      },
-      {
-        id: "sk_2",
-        name: "鉄板セトリ保証",
-        flavorDesc: "どんな客層やハコでも外さない鉄板の流れを組み、大コケを確実に防ぐ堅実プラン。",
-        deckCount: 3, // よく出る基本カード
-        instantDesc: "競り同点ダイスに +1 補正",
-        idolAttachDesc: "推しソロ出撃時のダイス出目 +1",
-        slotAttachDesc: "配置枠のダイス最低値を 3 に保証",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 1,
-          idolSoloDieBonus: 1,
-          slotMinDie: 3
-        }
-      },
-      {
-        id: "sk_3",
-        name: "エモい転換演出",
-        flavorDesc: "照明とSEの繋ぎを工夫して空気を一変させ、観客の感情を揺さぶる演出プラン。",
-        deckCount: 2, // 中くらいの出現頻度
-        instantDesc: "競り同点ダイスに +2 補正",
-        idolAttachDesc: "推しグループ配置時の推しボーナス +2",
-        slotAttachDesc: "配置枠のダイス出目に +2",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 2,
-          idolGroupBonus: 2,
-          slotDieBonus: 2
-        }
-      },
-      {
-        id: "sk_4",
-        name: "アンコール煽り",
-        flavorDesc: "本編終わりの余韻を逃さず拍手を繋ぎ、後半戦やトリの盛り上がりを加速させる。",
-        deckCount: 2, // 中くらいの出現頻度
-        instantDesc: "競り同点ダイスに +1 補正",
-        idolAttachDesc: "推しソロ出撃時のダイス最低値を 3 に保証",
-        slotAttachDesc: "配置枠のダイス出目に +1（後半枠なら倍率 +0.1）",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 1,
-          idolSoloMinDie: 3,
-          slotDieBonus: 1,
-          slotLateExtraMult: 0.1
-        }
-      },
-      {
-        id: "sk_5",
-        name: "ギャラ圧縮交渉",
-        flavorDesc: "「次回も必ず使うので！」と現場の交渉力で出演コストを削り、予算枠を捻出する。",
-        deckCount: 3, // コスト調整の要なのでやや出やすく
-        instantDesc: "競り同点ダイスに +1 補正",
-        idolAttachDesc: "所属グループ配置時のコスト -1（最低0）",
-        slotAttachDesc: "配置枠のグループコストを -1（最低0）",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 1,
-          idolGroupCostDelta: -1,
-          slotCostDelta: -1
-        }
-      },
-      {
-        id: "sk_6",
-        name: "セトリ枠拡張",
-        flavorDesc: "タイムテーブルの尺と枠配分をギリギリまで押し広げ、想定以上のボリュームを盛る。",
-        deckCount: 2,
-        instantDesc: "競り同点ダイスに +1 補正",
-        idolAttachDesc: "ソロ出撃時のコスト +1 扱い",
-        slotAttachDesc: "配置枠のグループコストを +1 扱い",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 1,
-          idolSoloCostDelta: 1,
-          slotCostDelta: 1
-        }
-      },
-      {
-        id: "sk_7",
-        name: "遠征ホーム化",
-        flavorDesc: "アウェイのステージでも独自の空気を作り、ハコ規模の差によるダイス減少を抑える。",
-        deckCount: 2,
-        instantDesc: "競り同点ダイスに +1 補正",
-        idolAttachDesc: "所属グループ配置時、規模不一致でもダイス最低2個保証",
-        slotAttachDesc: "ハコ規模と不一致でもダイス数を 3個 に維持",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 1,
-          idolGroupMinDice: 2,
-          slotForceDice: 3
-        }
-      },
-      {
-        id: "sk_8",
-        name: "クロスオーバー演出",
-        flavorDesc: "異なるカラーやジャンルのグループ同士を自然に繋ぎ、会場全体のコンボを成立させる。",
-        deckCount: 1, // 強力なコンボ接続カードは少なめ（1枚）
-        instantDesc: "競り同点ダイスに +2 補正",
-        idolAttachDesc: "所属グループを全属性（Wild）扱いにする",
-        slotAttachDesc: "配置枠の属性を全属性（Wild）扱い（前後コンボ接続）",
-        enabled: true,
-        effects: {
-          instantDiceBonus: 2,
-          idolGroupOverrideAttr: "Wild",
-          slotOverrideAttr: "Wild"
-        }
-      }
-    ],
+      ],
+
 
       trends: [
         { id: "tr_1", name: "グラデーション・ツアー", desc: "隣り合う枠が時計回りサイクル（Cute→Cool→Passionate→Party→Cute）なら1箇所につき +2pt", enabled: true },
@@ -1005,8 +984,7 @@
       render();
     }
 
-    // [NEW] スキルの効果パラメータ（effects）を更新する
-    // number型で扱うキーは数値変換し、空文字や "none" なら undefined/空文字にして整理する
+    // [MODIFIED] 新規追加キー（ソロ/グループ/枠の各6項目）にも対応した updateSkillEffectParam
     function updateSkillEffectParam(skillId, paramKey, rawValue) {
       const sk = ensureSkillEditableShape(
         (masterData.skills || []).find((x) => String(x.id) === String(skillId))
@@ -1015,23 +993,30 @@
 
       const numericKeys = [
         "instantDiceBonus",
-        "slotCostDelta",
+        // ソロ出撃時
         "idolSoloCostDelta",
-        "idolGroupCostDelta",
-        "slotZeroCostMax",
-        "idolGroupZeroCostMax",
-        "slotFixedBonus",
-        "idolSoloFixedBonus",
-        "idolSoloOverrideFixed",
-        "slotMinDie",
-        "idolSoloMinDie",
-        "slotForceDice",
+        "idolSoloDieBonus",
         "idolSoloForceDice",
-        "idolGroupMinDice",
-        "slotMultBonus",
-        "slotLateExtraMult",
+        "idolSoloMinDie",
         "idolSoloMultBonus",
-        "idolGroupLastSlotMult"
+        "idolSoloOverrideFixed",
+        // 所属グループ配置時
+        "idolGroupCostDelta",
+        "idolGroupDieBonus",
+        "idolGroupMinDice",
+        "idolGroupBonus",
+        "idolGroupMultBonus",
+        "idolGroupLastSlotMult",
+        "idolGroupZeroCostMax",
+        // 枠付与
+        "slotCostDelta",
+        "slotDieBonus",
+        "slotForceDice",
+        "slotMinDie",
+        "slotMultBonus",
+        "slotFixedBonus",
+        "slotLateExtraMult",
+        "slotZeroCostMax"
       ];
 
       if (numericKeys.includes(paramKey)) {
@@ -1052,6 +1037,7 @@
       saveToStorage();
       render();
     }
+
 
     // [MODIFIED] 新規スキル追加時に flavorDesc（カード設定説明）を初期化
     function addSkillCard() {
@@ -1084,23 +1070,111 @@
       render();
     }
 
-    // [MODIFIED] describeSkillEffects() で効果説明を自動生成プレビュー表示にした renderSkillsTab
+    // [MODIFIED] 山札合計枚数・各カードの出現確率表示と、ソロ/グループ/枠の3ブロック整理を反映した renderSkillsTab
     function renderSkillsTab() {
       const skills = (masterData.skills || []).map((s) => ensureSkillEditableShape(s));
 
+      // 有効スキルの山札枚数合計を算出
+      const totalDeckCount = skills.reduce((sum, sk) => {
+        if (sk.enabled === false) return sum;
+        return sum + Math.max(0, Number(sk.deckCount) || 0);
+      }, 0);
+
+      const renderAttrOptions = (currentVal) => `
+        <option value="none" ${!currentVal ? "selected" : ""}>変更なし</option>
+        <option value="Wild" ${currentVal === "Wild" ? "selected" : ""}>Wild（全属性扱い）</option>
+        <option value="Cute" ${currentVal === "Cute" ? "selected" : ""}>Cute</option>
+        <option value="Cool" ${currentVal === "Cool" ? "selected" : ""}>Cool</option>
+        <option value="Passionate" ${currentVal === "Passionate" ? "selected" : ""}>Passionate</option>
+        <option value="Party" ${currentVal === "Party" ? "selected" : ""}>Party</option>
+      `;
+
+      const renderEffectRowsHtml = (skillId, rows) => rows.map((r) => {
+        if (r.type === "select") {
+          return `
+            <div class="field-row">
+              <span class="muted">${r.label}</span>
+              <select onchange="updateSkillEffectParam('${skillId}', '${r.key}', this.value)">
+                ${renderAttrOptions(r.value)}
+              </select>
+            </div>
+          `;
+        }
+        return `
+          <div class="field-row">
+            <span class="muted">${r.label}</span>
+            <input
+              type="number"
+              min="${r.min ?? ""}"
+              max="${r.max ?? ""}"
+              step="${r.step ?? "1"}"
+              placeholder="${r.placeholder ?? ""}"
+              value="${r.value ?? ""}"
+              onchange="updateSkillEffectParam('${skillId}', '${r.key}', this.value)"
+            />
+          </div>
+        `;
+      }).join("");
+
+      const countActiveInList = (vals) => vals.filter((v) => v !== "" && v !== null && v !== undefined && v !== "none").length;
+
       return `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-          <p class="muted" style="margin:0;">各スキルの山札枚数（deckCount：少ないほどレア）と、競り・推し・枠の効果パラメータを編集できます。効果説明は設定値から自動生成されます。</p>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; padding:10px 12px; border-radius:8px; background:rgba(255,255,255,0.04);">
+          <div>
+            <div style="font-size:1.05em; font-weight:700;">
+              現在の山札合計枚数：<span class="ok">${totalDeckCount} 枚</span>
+            </div>
+            <p class="muted" style="margin:4px 0 0;">
+              各カードの山札枚数（deckCount）と出現確率を確認しつつ、共通（競り）およびソロ出撃時・所属グループ配置時・枠付与の効果を設定できます。
+            </p>
+          </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button onclick="resetSkillsToDefault()">↺ スキルをデフォルトに戻す</button>
             <button class="primary" onclick="addSkillCard()">＋ スキルを追加</button>
           </div>
         </div>
+
         <div class="grid-cards">
           ${skills.map((sk) => {
             const fx = sk.effects || {};
             const isEnabled = sk.enabled !== false;
+            const deckCount = Math.max(0, Number(sk.deckCount) || 0);
+            const probPct = isEnabled && totalDeckCount > 0
+              ? ((deckCount / totalDeckCount) * 100).toFixed(1)
+              : "0.0";
             const desc = describeSkillEffects(sk);
+
+            const soloRows = [
+              { label: "コスト増減", key: "idolSoloCostDelta", value: fx.idolSoloCostDelta ?? "", min: -5, max: 5, step: 1, placeholder: "例: -1 / +1" },
+              { label: "ダイス出目加点", key: "idolSoloDieBonus", value: fx.idolSoloDieBonus ?? "", min: -5, max: 10, step: 1, placeholder: "例: +1" },
+              { label: "ダイス個数保証", key: "idolSoloForceDice", value: fx.idolSoloForceDice ?? "", min: 1, max: 6, step: 1, placeholder: "例: 2" },
+              { label: "ダイス最低値保証", key: "idolSoloMinDie", value: fx.idolSoloMinDie ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
+              { label: "倍率増加", key: "idolSoloMultBonus", value: fx.idolSoloMultBonus ?? "", min: -1, max: 3, step: 0.05, placeholder: "例: 0.1" },
+              { label: "属性変更", key: "idolSoloOverrideAttr", value: fx.idolSoloOverrideAttr ?? "", type: "select" }
+            ];
+
+            const groupRows = [
+              { label: "コスト増減", key: "idolGroupCostDelta", value: fx.idolGroupCostDelta ?? "", min: -5, max: 5, step: 1, placeholder: "例: -1 / +1" },
+              { label: "ダイス出目加点", key: "idolGroupDieBonus", value: fx.idolGroupDieBonus ?? "", min: -5, max: 10, step: 1, placeholder: "例: +1" },
+              { label: "ダイス個数保証", key: "idolGroupMinDice", value: fx.idolGroupMinDice ?? "", min: 1, max: 6, step: 1, placeholder: "例: 2" },
+              { label: "ダイス最低値保証", key: "idolGroupMinDie", value: fx.idolGroupMinDie ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
+              { label: "倍率増加", key: "idolGroupMultBonus", value: fx.idolGroupMultBonus ?? "", min: -1, max: 3, step: 0.05, placeholder: "例: 0.1" },
+              { label: "属性変更", key: "idolGroupOverrideAttr", value: fx.idolGroupOverrideAttr ?? "", type: "select" }
+            ];
+
+            const slotRows = [
+              { label: "コスト増減", key: "slotCostDelta", value: fx.slotCostDelta ?? "", min: -5, max: 5, step: 1, placeholder: "例: -1 / +1" },
+              { label: "ダイス出目加点", key: "slotDieBonus", value: fx.slotDieBonus ?? "", min: -5, max: 10, step: 1, placeholder: "例: +1" },
+              { label: "ダイス個数保証", key: "slotForceDice", value: fx.slotForceDice ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
+              { label: "ダイス最低値保証", key: "slotMinDie", value: fx.slotMinDie ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
+              { label: "倍率増加", key: "slotMultBonus", value: fx.slotMultBonus ?? "", min: -1, max: 3, step: 0.05, placeholder: "例: 0.1" },
+              { label: "属性変更", key: "slotOverrideAttr", value: fx.slotOverrideAttr ?? "", type: "select" }
+            ];
+
+            const soloActiveCount = countActiveInList(soloRows.map((r) => r.value));
+            const groupActiveCount = countActiveInList(groupRows.map((r) => r.value));
+            const slotActiveCount = countActiveInList(slotRows.map((r) => r.value));
+
             return `
               <div class="edit-card" style="${isEnabled ? "" : "opacity:0.6;"}">
                 <div class="card-body">
@@ -1119,81 +1193,65 @@
                     />
                   </div>
 
-                  <div class="field-row">
+                  <div class="field-row" style="align-items:center; gap:8px;">
                     <span class="muted">山札枚数 (deckCount)</span>
-                    <input type="number" min="1" max="10" value="${sk.deckCount}" onchange="updateSkillMetaField('${sk.id}', 'deckCount', this.value)" />
+                    <div style="display:flex; align-items:center; gap:8px; flex:1;">
+                      <input
+                        type="number"
+                        min="0"
+                        max="20"
+                        value="${deckCount}"
+                        onchange="updateSkillMetaField('${sk.id}', 'deckCount', this.value)"
+                        style="width:76px;"
+                      />
+                      <span class="tag" style="white-space:nowrap;">出現率 ${probPct}%</span>
+                    </div>
                   </div>
 
                   <div class="field-row">
-                    <span class="muted">競りダイス補正</span>
-                    <input type="number" min="0" max="6" step="1" placeholder="例: 1" value="${fx.instantDiceBonus ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'instantDiceBonus', this.value)" />
+                    <span class="muted">競りダイス補正（共通）</span>
+                    <input
+                      type="number"
+                      min="-5"
+                      max="10"
+                      step="1"
+                      placeholder="例: 1"
+                      value="${fx.instantDiceBonus ?? ""}"
+                      onchange="updateSkillEffectParam('${sk.id}', 'instantDiceBonus', this.value)"
+                    />
                   </div>
 
-                  <div class="field-row">
-                    <span class="muted">枠コスト増減</span>
-                    <input type="number" min="-5" max="5" step="1" placeholder="例: -1 / +1" value="${fx.slotCostDelta ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotCostDelta', this.value)" />
-                  </div>
+                  <details open style="margin-top:8px; border:1px solid rgba(255,255,255,0.12); border-radius:6px; padding:6px 8px;">
+                    <summary style="cursor:pointer; font-weight:600; font-size:0.9em;">
+                      ソロ出撃時 ${soloActiveCount > 0 ? `<span class="ok">(${soloActiveCount}項目設定中)</span>` : `<span class="muted">(未設定)</span>`}
+                    </summary>
+                    <div style="margin-top:6px;">
+                      ${renderEffectRowsHtml(sk.id, soloRows)}
+                    </div>
+                  </details>
 
-                  <div class="field-row">
-                    <span class="muted">枠コスト0上限</span>
-                    <input type="number" min="0" max="10" step="1" placeholder="例: 2" value="${fx.slotZeroCostMax ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotZeroCostMax', this.value)" />
-                  </div>
+                  <details open style="margin-top:8px; border:1px solid rgba(255,255,255,0.12); border-radius:6px; padding:6px 8px;">
+                    <summary style="cursor:pointer; font-weight:600; font-size:0.9em;">
+                      所属グループ配置時 ${groupActiveCount > 0 ? `<span class="ok">(${groupActiveCount}項目設定中)</span>` : `<span class="muted">(未設定)</span>`}
+                    </summary>
+                    <div style="margin-top:6px;">
+                      ${renderEffectRowsHtml(sk.id, groupRows)}
+                    </div>
+                  </details>
 
-                  <div class="field-row">
-                    <span class="muted">枠固定点加算</span>
-                    <input type="number" min="-5" max="10" step="1" placeholder="例: 1" value="${fx.slotFixedBonus ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotFixedBonus', this.value)" />
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">枠ダイス最低値</span>
-                    <input type="number" min="1" max="6" step="1" placeholder="例: 3" value="${fx.slotMinDie ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotMinDie', this.value)" />
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">枠ダイス数固定</span>
-                    <input type="number" min="1" max="5" step="1" placeholder="例: 3" value="${fx.slotForceDice ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotForceDice', this.value)" />
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">枠倍率加算</span>
-                    <input type="number" min="-1" max="2" step="0.05" placeholder="例: 0.1" value="${fx.slotMultBonus ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotMultBonus', this.value)" />
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">後半枠追加倍率</span>
-                    <input type="number" min="0" max="2" step="0.05" placeholder="例: 0.05" value="${fx.slotLateExtraMult ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'slotLateExtraMult', this.value)" />
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">枠属性変更</span>
-                    <select onchange="updateSkillEffectParam('${sk.id}', 'slotOverrideAttr', this.value)">
-                      <option value="none" ${!fx.slotOverrideAttr ? "selected" : ""}>変更なし</option>
-                      <option value="Wild" ${fx.slotOverrideAttr === "Wild" ? "selected" : ""}>Wild（全属性扱い）</option>
-                      <option value="Cute" ${fx.slotOverrideAttr === "Cute" ? "selected" : ""}>Cute</option>
-                      <option value="Cool" ${fx.slotOverrideAttr === "Cool" ? "selected" : ""}>Cool</option>
-                      <option value="Passionate" ${fx.slotOverrideAttr === "Passionate" ? "selected" : ""}>Passionate</option>
-                      <option value="Party" ${fx.slotOverrideAttr === "Party" ? "selected" : ""}>Party</option>
-                    </select>
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">推しソロ固定点</span>
-                    <input type="number" min="0" max="10" step="1" placeholder="例: 3" value="${fx.idolSoloOverrideFixed ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'idolSoloOverrideFixed', this.value)" />
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">推しソロダイス数</span>
-                    <input type="number" min="1" max="5" step="1" placeholder="例: 3" value="${fx.idolSoloForceDice ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'idolSoloForceDice', this.value)" />
-                  </div>
-
-                  <div class="field-row">
-                    <span class="muted">推しグループトリ倍率</span>
-                    <input type="number" min="0" max="2" step="0.05" placeholder="例: 0.15" value="${fx.idolGroupLastSlotMult ?? ""}" onchange="updateSkillEffectParam('${sk.id}', 'idolGroupLastSlotMult', this.value)" />
-                  </div>
+                  <details open style="margin-top:8px; border:1px solid rgba(255,255,255,0.12); border-radius:6px; padding:6px 8px;">
+                    <summary style="cursor:pointer; font-weight:600; font-size:0.9em;">
+                      枠付与 ${slotActiveCount > 0 ? `<span class="ok">(${slotActiveCount}項目設定中)</span>` : `<span class="muted">(未設定)</span>`}
+                    </summary>
+                    <div style="margin-top:6px;">
+                      ${renderEffectRowsHtml(sk.id, slotRows)}
+                    </div>
+                  </details>
 
                   <div class="skill-preview-box" style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(0,0,0,0.04); font-size:0.85em; line-height:1.5;">
                     <div><strong>競り：</strong>${desc.instantText}</div>
-                    <div><strong>推し付与：</strong>${desc.idolText}</div>
+                    <div><strong>推し（ソロ）：</strong>${desc.soloText}</div>
+                    <div><strong>推し（グループ）：</strong>${desc.groupText}</div>
                     <div><strong>枠付与：</strong>${desc.slotText}</div>
                   </div>
                 </div>
@@ -1205,99 +1263,95 @@
     }
 
 
+
     // [NEW] effects オブジェクトから「競り／推し／枠」の効果説明文を自動生成する
+    // [MODIFIED] ソロ出撃時・所属グループ配置時・枠付与の6項目と競り補正を反映した describeSkillEffects
     function describeSkillEffects(skill) {
       const fx = skill?.effects || {};
       const instantParts = [];
-      const idolParts = [];
+      const soloParts = [];
+      const groupParts = [];
       const slotParts = [];
 
-      // 1. 競り・即時効果
+      const fmtSigned = (v) => (v > 0 ? `+${v}` : `${v}`);
+
+      // 1. 競り（共通）
       if (Number(fx.instantDiceBonus)) {
-        const v = Number(fx.instantDiceBonus);
-        instantParts.push(`競りダイス ${v > 0 ? `+${v}` : v}`);
+        instantParts.push(`競りダイス ${fmtSigned(Number(fx.instantDiceBonus))}`);
       }
 
-      // 2. 推し付与（アイドルアタッチ）効果
-      if (Number(fx.idolGroupBonus)) {
-        const v = Number(fx.idolGroupBonus);
-        idolParts.push(`推しグループ配置時ボーナス ${v > 0 ? `+${v}` : v}`);
+      // 2. ソロ出撃時
+      if (Number(fx.idolSoloCostDelta)) {
+        soloParts.push(`コスト ${fmtSigned(Number(fx.idolSoloCostDelta))}（最低0）`);
       }
       if (Number(fx.idolSoloDieBonus)) {
-        const v = Number(fx.idolSoloDieBonus);
-        idolParts.push(`推しソロ出目 ${v > 0 ? `+${v}` : v}`);
-      }
-      if (Number(fx.idolSoloMinDie)) {
-        idolParts.push(`推しソロダイス最低値 ${Number(fx.idolSoloMinDie)}`);
-      }
-      if (Number(fx.idolSoloOverrideFixed)) {
-        idolParts.push(`推しソロ基礎固定点 ${Number(fx.idolSoloOverrideFixed)}`);
+        soloParts.push(`ダイス出目 ${fmtSigned(Number(fx.idolSoloDieBonus))}`);
       }
       if (Number(fx.idolSoloForceDice)) {
-        idolParts.push(`推しソロダイス数 ${Number(fx.idolSoloForceDice)}個`);
+        soloParts.push(`ダイス数 ${Number(fx.idolSoloForceDice)}個保証`);
       }
-      if (Number(fx.idolGroupCostDelta)) {
-        const v = Number(fx.idolGroupCostDelta);
-        idolParts.push(`所属グループコスト ${v > 0 ? `+${v}` : v}（最低0）`);
+      if (Number(fx.idolSoloMinDie)) {
+        soloParts.push(`ダイス最低値 ${Number(fx.idolSoloMinDie)}保証`);
       }
-      if (Number(fx.idolSoloCostDelta)) {
-        const v = Number(fx.idolSoloCostDelta);
-        idolParts.push(`ソロ出撃コスト ${v > 0 ? `+${v}` : v}`);
+      if (Number(fx.idolSoloMultBonus)) {
+        soloParts.push(`倍率 ${fmtSigned(Number(fx.idolSoloMultBonus))}`);
       }
-      if (Number.isFinite(Number(fx.idolGroupZeroCostMax))) {
-        idolParts.push(`コスト${Number(fx.idolGroupZeroCostMax)}以下の所属グループはコスト0`);
-      }
-      if (Number(fx.idolGroupMinDice)) {
-        idolParts.push(`所属グループ規模不一致でもダイス最低${Number(fx.idolGroupMinDice)}個`);
-      }
-      if (fx.idolGroupOverrideAttr) {
-        idolParts.push(`所属グループ属性を ${fx.idolGroupOverrideAttr} 扱い`);
-      }
-      if (Number(fx.idolGroupLastSlotMult)) {
-        const v = Number(fx.idolGroupLastSlotMult);
-        idolParts.push(`推しグループがトリ時 倍率 ${v > 0 ? `+${v}` : v}`);
+      if (fx.idolSoloOverrideAttr) {
+        soloParts.push(`属性を ${fx.idolSoloOverrideAttr} 扱い`);
       }
 
-      // 3. 枠付与（スロットアタッチ）効果
+      // 3. 所属グループ配置時
+      if (Number(fx.idolGroupCostDelta)) {
+        groupParts.push(`コスト ${fmtSigned(Number(fx.idolGroupCostDelta))}（最低0）`);
+      }
+      if (Number(fx.idolGroupDieBonus)) {
+        groupParts.push(`ダイス出目 ${fmtSigned(Number(fx.idolGroupDieBonus))}`);
+      }
+      if (Number(fx.idolGroupMinDice)) {
+        groupParts.push(`ダイス数 ${Number(fx.idolGroupMinDice)}個保証`);
+      }
+      if (Number(fx.idolGroupMinDie)) {
+        groupParts.push(`ダイス最低値 ${Number(fx.idolGroupMinDie)}保証`);
+      }
+      if (Number(fx.idolGroupMultBonus)) {
+        groupParts.push(`倍率 ${fmtSigned(Number(fx.idolGroupMultBonus))}`);
+      }
+      if (fx.idolGroupOverrideAttr) {
+        groupParts.push(`属性を ${fx.idolGroupOverrideAttr} 扱い`);
+      }
+
+      // 4. 枠付与
       if (Number(fx.slotCostDelta)) {
-        const v = Number(fx.slotCostDelta);
-        slotParts.push(`枠コスト ${v > 0 ? `+${v}` : v}（最低0）`);
-      }
-      if (Number.isFinite(Number(fx.slotZeroCostMax))) {
-        slotParts.push(`元コスト${Number(fx.slotZeroCostMax)}以下なら枠コスト0`);
-      }
-      if (Number(fx.slotFixedBonus)) {
-        const v = Number(fx.slotFixedBonus);
-        slotParts.push(`枠固定点 ${v > 0 ? `+${v}` : v}`);
+        slotParts.push(`コスト ${fmtSigned(Number(fx.slotCostDelta))}（最低0）`);
       }
       if (Number(fx.slotDieBonus)) {
-        const v = Number(fx.slotDieBonus);
-        slotParts.push(`枠ダイス出目 ${v > 0 ? `+${v}` : v}`);
-      }
-      if (Number(fx.slotMinDie)) {
-        slotParts.push(`枠ダイス最低値 ${Number(fx.slotMinDie)}`);
+        slotParts.push(`ダイス出目 ${fmtSigned(Number(fx.slotDieBonus))}`);
       }
       if (Number(fx.slotForceDice)) {
-        slotParts.push(`枠ダイス数 ${Number(fx.slotForceDice)}個に固定`);
+        slotParts.push(`ダイス数 ${Number(fx.slotForceDice)}個保証`);
+      }
+      if (Number(fx.slotMinDie)) {
+        slotParts.push(`ダイス最低値 ${Number(fx.slotMinDie)}保証`);
       }
       if (Number(fx.slotMultBonus)) {
-        const v = Number(fx.slotMultBonus);
-        slotParts.push(`枠倍率 ${v > 0 ? `+${v}` : v}`);
-      }
-      if (Number(fx.slotLateExtraMult)) {
-        const v = Number(fx.slotLateExtraMult);
-        slotParts.push(`後半枠追加倍率 ${v > 0 ? `+${v}` : v}`);
+        slotParts.push(`倍率 ${fmtSigned(Number(fx.slotMultBonus))}`);
       }
       if (fx.slotOverrideAttr) {
-        slotParts.push(`枠属性を ${fx.slotOverrideAttr} 扱い`);
+        slotParts.push(`属性を ${fx.slotOverrideAttr} 扱い`);
       }
+
+      const soloText = soloParts.length ? soloParts.join(" / ") : "効果なし";
+      const groupText = groupParts.length ? groupParts.join(" / ") : "効果なし";
 
       return {
         instantText: instantParts.length ? instantParts.join(" / ") : (skill?.instantDesc || "効果なし"),
-        idolText: idolParts.length ? idolParts.join(" / ") : (skill?.idolAttachDesc || "効果なし"),
-        slotText: slotParts.length ? slotParts.join(" / ") : (skill?.slotAttachDesc || "効果なし")
+        soloText,
+        groupText,
+        idolText: `ソロ: ${soloText} ／ グループ: ${groupText}`,
+        slotText: slotParts.length ? slotParts.join(" / ") : "効果なし"
       };
     }
+
 
     // [MODIFIED] DEFAULT_MASTER.skills からスキル設定をデフォルト復元する
     function resetSkillsToDefault() {
