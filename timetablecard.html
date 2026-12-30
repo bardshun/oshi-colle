@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.42 MASTER SYNC</span>
+      <span class="brand-badge">v4.43 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -771,9 +771,14 @@
       return copy;
     }
 
-    function rollDie() {
-      return Math.floor(Math.random() * 6) + 1;
+    // [NEW] 最小出目（minFace〜6）を指定してダイスを振るヘルパー（既存 rollDie を置き換える場合はこちら）
+    function rollDie(minFace = 1) {
+      const min = Math.min(6, Math.max(1, Math.floor(Number(minFace) || 1)));
+      const rolled = Math.floor(Math.random() * (6 - min + 1)) + min;
+      console.log("[rollDie] minFace:", min, "rolled:", rolled);
+      return rolled;
     }
+
 
     function getDiceCountByDistance(groupSize, venueSize) {
       if (!groupSize || !venueSize) return 2;
@@ -783,11 +788,23 @@
       return 1;
     }
 
-    function getExpectedMaxDie(diceCount) {
-      if (diceCount >= 3) return 4.96;
-      if (diceCount === 2) return 4.47;
-      return 3.5;
+    // [NEW] 最小出目 minFace〜6 で diceCount 個振ったときの最大値期待値
+    function getExpectedMaxDie(diceCount, minFace = 1) {
+      const min = Math.min(6, Math.max(1, Math.floor(Number(minFace) || 1)));
+      const count = Math.max(1, Math.floor(Number(diceCount) || 1));
+      const faces = [];
+      for (let v = min; v <= 6; v++) faces.push(v);
+
+      let expected = 0;
+      const n = faces.length;
+      for (let k = 0; k < n; k++) {
+        const prob = Math.pow((k + 1) / n, count) - Math.pow(k / n, count);
+        expected += faces[k] * prob;
+      }
+      console.log("[getExpectedMaxDie] count:", count, "min:", min, "expected:", expected);
+      return expected;
     }
+
 
     function getGroup(groupId) {
       return MASTER_DATA.groups.find((g) => String(g.id) === String(groupId));
@@ -2084,7 +2101,7 @@ function getUsedCost(p) {
       return retroByIdx;
     }
 
-    // [MODIFIED] 枠ごとのトレンドptを枠内計算に含め、全体合計での二重加算をなくした evaluateTimetablePreview
+    // [MODIFIED] 後半枠の基本倍率（+0.1）をスキルカード有無にかかわらず反映する evaluateTimetablePreview
     function evaluateTimetablePreview(player, trend) {
       const maxSlots = Number(player?.venue?.maxSlots) || player.timetable.length || 1;
       const lateStartIdx = Math.floor(maxSlots / 2);
@@ -2092,15 +2109,22 @@ function getUsedCost(p) {
       const trendId = trend?.id;
       const trendMultiplier = Number(trend?.multiplier) > 0 ? Number(trend.multiplier) : 1;
 
-      // 先に各枠の基本属性と内訳を組み立てる
+      console.log("[evaluateTimetablePreview] 開始:", {
+        playerName: player?.name,
+        trendId,
+        maxSlots,
+        lateStartIdx
+      });
+
+      // 1. ダイス前処理（属性変更・ダイス個数・最低出目）と各種ボーナス集計
       const baseSlots = player.timetable.map((slot, idx) => {
         const isGroup = slot.type === "group";
         const isSolo = slot.type === "solo";
         const isLateSlot = idx >= lateStartIdx;
         const isLastSlot = idx === maxSlots - 1;
 
-        const groupSize = isGroup ? slot.group.size : null;
-        const sizeMatch = isGroup && groupSize === player.venue.size;
+        const groupSize = isGroup ? slot.group?.size : null;
+        const sizeMatch = isGroup && groupSize === player.venue?.size;
 
         const slotSk = slot.attachedSkill;
         const slotFx = slotSk?.effects || {};
@@ -2113,11 +2137,22 @@ function getUsedCost(p) {
         const oshiSk = oshiEntry?.attachedSkill;
         const oshiFx = oshiSk?.effects || {};
 
-        let diceCount = isGroup ? getDiceCountByDistance(groupSize, player.venue.size) : 2;
-        if (isGroup && !sizeMatch && Number(oshiFx.idolGroupMinDice)) {
+        // 属性変更（ダイス前・トレンド判定前に確定）
+        let attr = resolveSlotBaseAttr(slot, player);
+        if (slotFx.slotOverrideAttr) {
+          attr = slotFx.slotOverrideAttr;
+        } else if (isSolo && oshiFx.idolSoloOverrideAttr) {
+          attr = oshiFx.idolSoloOverrideAttr;
+        } else if (isGroup && oshiFx.idolGroupOverrideAttr) {
+          attr = oshiFx.idolGroupOverrideAttr;
+        }
+
+        // ダイス個数保証（ダイス前）
+        let diceCount = isGroup ? getDiceCountByDistance(groupSize, player.venue?.size) : 2;
+        if (isGroup && Number(oshiFx.idolGroupMinDice)) {
           diceCount = Math.max(diceCount, Number(oshiFx.idolGroupMinDice));
         }
-        if (!sizeMatch && Number(slotFx.slotForceDice)) {
+        if (isGroup && !sizeMatch && Number(slotFx.slotForceDice)) {
           diceCount = Number(slotFx.slotForceDice);
         }
         if (isSolo && Number(oshiFx.idolSoloForceDice)) {
@@ -2125,87 +2160,75 @@ function getUsedCost(p) {
         }
         diceCount = Math.max(1, diceCount);
 
-        const baseExpectedDie = getExpectedMaxDie(diceCount);
-        let expectedDie = baseExpectedDie;
+        // ダイス最低値保証（minDie〜6 抽選前提の期待値）
+        let minDie = 1;
+        if (slotSk?.id === "sk_2") minDie = Math.max(minDie, 3);
+        if (isSolo && oshiSk?.id === "sk_4") minDie = Math.max(minDie, 3);
+        if (Number(slotFx.slotMinDie)) minDie = Math.max(minDie, Number(slotFx.slotMinDie));
+        if (isGroup && Number(oshiFx.idolGroupMinDie)) minDie = Math.max(minDie, Number(oshiFx.idolGroupMinDie));
+        if (isSolo && Number(oshiFx.idolSoloMinDie)) minDie = Math.max(minDie, Number(oshiFx.idolSoloMinDie));
+        minDie = Math.min(6, Math.max(1, minDie));
 
-        let minGuarantee = null;
-        if (slotSk?.id === "sk_2") minGuarantee = 3;
-        if (isSolo && oshiSk?.id === "sk_4") minGuarantee = 3;
-        if (Number(slotFx.slotMinDie)) {
-          minGuarantee = Math.max(minGuarantee ?? 0, Number(slotFx.slotMinDie));
-        }
-        if (isSolo && Number(oshiFx.idolSoloMinDie)) {
-          minGuarantee = Math.max(minGuarantee ?? 0, Number(oshiFx.idolSoloMinDie));
-        }
-        if (minGuarantee !== null) {
-          expectedDie = Math.max(expectedDie, minGuarantee);
-        }
+        const diceValue = getExpectedMaxDie(diceCount, minDie);
 
-        let sizeBaseFixed = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
+        // 固定Pt（基本的にグループ規模で決まる値、ソロは基準1）
+        let fixedPts = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
         if (isSolo && Number.isFinite(Number(oshiFx.idolSoloOverrideFixed))) {
-          sizeBaseFixed = Number(oshiFx.idolSoloOverrideFixed);
+          fixedPts = Number(oshiFx.idolSoloOverrideFixed);
         }
 
-        let skillFixedBonus = 0;
-        if (slotSk?.id === "sk_1" || slotSk?.id === "sk_4") skillFixedBonus += 1;
-        if (slotSk?.id === "sk_3") skillFixedBonus += 2;
-        if (isSolo && oshiSk?.id === "sk_2") skillFixedBonus += 1;
-        if (Number(slotFx.slotFixedBonus)) skillFixedBonus += Number(slotFx.slotFixedBonus);
-        if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillFixedBonus += Number(oshiFx.idolSoloFixedBonus);
-
-        let skillDieBonus = 0;
-        if (isSolo && Number(oshiFx.idolSoloDieBonus)) skillDieBonus += Number(oshiFx.idolSoloDieBonus);
-        if (Number(slotFx.slotDieBonus)) skillDieBonus += Number(slotFx.slotDieBonus);
-
-        const isOshiGroup = isGroup && matchingGroupOshis.length > 0;
-        let oshiBonus = 0;
-        let oshiSkillBonus = 0;
-        if (isOshiGroup) {
+        // 推しPt（推しカード保有時、複数メンバーならメンバー分加算）
+        let oshiPts = 0;
+        if (isGroup && matchingGroupOshis.length > 0) {
           for (const gOshi of matchingGroupOshis) {
-            oshiBonus += Number(slot.group?.oshiBonus) || 2;
-            const gSk = gOshi?.attachedSkill;
-            const gFx = gSk?.effects || {};
-            if (gSk?.id === "sk_1") oshiSkillBonus += 1;
-            if (gSk?.id === "sk_3") oshiSkillBonus += 2;
-            if (Number(gFx.idolGroupBonus)) oshiSkillBonus += Number(gFx.idolGroupBonus);
+            oshiPts += Number(slot.group?.oshiBonus) || 2;
+          }
+        } else if (isSolo && slot.oshiRef) {
+          oshiPts += Number(slot.oshiRef?.oshiBonus ?? slot.group?.oshiBonus) || 2;
+        }
+
+        // スキルPt（ダイス出目加点などのスキル由来ポイントを集約）
+        let skillDieBonus = 0;
+        if (Number(slotFx.slotDieBonus)) skillDieBonus += Number(slotFx.slotDieBonus);
+        if (isSolo && Number(oshiFx.idolSoloDieBonus)) skillDieBonus += Number(oshiFx.idolSoloDieBonus);
+        if (isGroup && matchingGroupOshis.length > 0) {
+          for (const gOshi of matchingGroupOshis) {
+            const gFx = gOshi?.attachedSkill?.effects || {};
+            const gDieBonus = Number(gFx.idolGroupDieBonus) || Number(gFx.idolGroupBonus) || 0;
+            skillDieBonus += gDieBonus;
           }
         }
 
-        let slotMultiplier = 1;
-        let skillMultBonus = 0;
+        let skillExtraPts = 0;
+        if (Number(slotFx.slotFixedBonus)) skillExtraPts += Number(slotFx.slotFixedBonus);
+        if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillExtraPts += Number(oshiFx.idolSoloFixedBonus);
+
+        const skillPts = Number((skillDieBonus + skillExtraPts).toFixed(1));
+
+        // 倍率（後半枠の基本 +0.1 に加え、スキル倍率増加を全枠共通で単純加算）
+        let multiplier = 1;
         if (isLateSlot) {
-          slotMultiplier += 0.1;
-          if (Number(slotFx.slotLateExtraMult)) {
-            const extraLate = Number(slotFx.slotLateExtraMult);
-            slotMultiplier += extraLate;
-            skillMultBonus += extraLate;
+          multiplier += 0.1;
+        }
+        if (Number(slotFx.slotMultBonus)) multiplier += Number(slotFx.slotMultBonus);
+        if (Number(slotFx.slotLateExtraMult)) multiplier += Number(slotFx.slotLateExtraMult);
+        if (isSolo && Number(oshiFx.idolSoloMultBonus)) multiplier += Number(oshiFx.idolSoloMultBonus);
+        if (isGroup && matchingGroupOshis.length > 0) {
+          for (const gOshi of matchingGroupOshis) {
+            const gFx = gOshi?.attachedSkill?.effects || {};
+            if (Number(gFx.idolGroupMultBonus)) multiplier += Number(gFx.idolGroupMultBonus);
+            if (Number(gFx.idolGroupLastSlotMult)) multiplier += Number(gFx.idolGroupLastSlotMult);
           }
         }
-        if (Number(slotFx.slotMultBonus)) {
-          const mBonus = Number(slotFx.slotMultBonus);
-          slotMultiplier += mBonus;
-          skillMultBonus += mBonus;
-        }
-        if (isSolo && Number(oshiFx.idolSoloMultBonus)) {
-          const sBonus = Number(oshiFx.idolSoloMultBonus);
-          slotMultiplier += sBonus;
-          skillMultBonus += sBonus;
-        }
-        if (isLastSlot && Number(oshiFx.idolGroupLastSlotMult)) {
-          const lBonus = Number(oshiFx.idolGroupLastSlotMult);
-          slotMultiplier += lBonus;
-          skillMultBonus += lBonus;
-        }
-        slotMultiplier = Math.max(0.1, slotMultiplier);
+        multiplier = Math.max(0.1, Number(multiplier.toFixed(2)));
 
-        let attr = resolveSlotBaseAttr(slot, player);
-        if (slotFx.slotOverrideAttr) attr = slotFx.slotOverrideAttr;
-        else if (isGroup && oshiFx.idolGroupOverrideAttr) attr = oshiFx.idolGroupOverrideAttr;
-
-        const totalSkillFixed = Number((skillFixedBonus + oshiSkillBonus).toFixed(1));
-        const totalSkillPts = Number((totalSkillFixed + skillDieBonus).toFixed(1));
-        const totalOshiPts = oshiBonus;
-        const effectiveDice = expectedDie + skillDieBonus;
+        console.log("[evaluateTimetablePreview] 枠倍率計算:", {
+          idx,
+          isLateSlot,
+          hasSlotSkill: Boolean(slotSk),
+          hasOshiSkill: Boolean(oshiSk),
+          multiplier
+        });
 
         return {
           idx,
@@ -2213,23 +2236,21 @@ function getUsedCost(p) {
           groupSize,
           sizeMatch,
           isLateSlot,
+          isLastSlot,
           diceCount,
-          baseExpectedDie,
-          effectiveDice,
-          sizeBaseFixed,
-          minGuarantee,
-          skillFixedBonus: totalSkillFixed,
-          skillDieBonus,
-          skillPts: totalSkillPts,
-          skillMultBonus,
-          oshiBonus: totalOshiPts,
+          minDie,
+          diceValue,
+          fixedPts,
+          oshiPts,
           oshiCount: matchingGroupOshis.length,
-          slotMultiplier,
-          isOshiGroup
+          skillDieBonus,
+          skillPts,
+          multiplier,
+          isOshiGroup: isGroup && matchingGroupOshis.length > 0
         };
       });
 
-      // 1つ前の枠との接続を基準に枠ごとのトレンドptを算出
+      // 2. トレンドPt（トレンドに即した並びでコンボが繋がった場合、後ろ側にボーナスPt）
       const pairMatches = [];
       const slotTrendPtsList = baseSlots.map(() => 0);
       let rawTrendBonus = 0;
@@ -2256,29 +2277,38 @@ function getUsedCost(p) {
         else if (uniqueReal.size >= 3) rawTrendBonus = 3;
       }
 
+      // 3. 枠スコア計算: (ダイス値 + 固定Pt + 推しPt + トレンドPt + スキルPt) × 倍率
       const slots = baseSlots.map((s, idx) => {
-        const slotTrendPts = slotTrendPtsList[idx] || 0;
-        const rawSlotBase =
-          s.effectiveDice + s.sizeBaseFixed + s.oshiBonus + slotTrendPts + s.skillFixedBonus;
-        const exactSlotScore = rawSlotBase * s.slotMultiplier;
+        const trendPts = slotTrendPtsList[idx] || 0;
+        const sumBeforeMult = s.diceValue + s.fixedPts + s.oshiPts + trendPts + s.skillPts;
+        const exactSlotScore = sumBeforeMult * s.multiplier;
         const expectedSlotScore = Number(exactSlotScore.toFixed(1));
 
         const breakdown = {
-          diceBase: s.baseExpectedDie,
-          rawBestDie: s.baseExpectedDie,
-          bestDie: s.effectiveDice,
-          fixedBase: s.sizeBaseFixed,
-          oshiBonus: s.oshiBonus,
+          diceValue: s.diceValue,
+          diceBase: s.diceValue,
+          rawBestDie: s.diceValue,
+          bestDie: s.diceValue,
+          minDie: s.minDie,
+          fixedPts: s.fixedPts,
+          fixedBase: s.fixedPts,
+          oshiPts: s.oshiPts,
+          oshiBonus: s.oshiPts,
           oshiCount: s.oshiCount,
-          trendPts: slotTrendPts,
-          skillFixed: s.skillFixedBonus,
-          skillDieBonus: s.skillDieBonus,
+          trendPts,
           skillPts: s.skillPts,
-          skillMultBonus: s.skillMultBonus,
-          multiplier: s.slotMultiplier
+          skillDieBonus: s.skillDieBonus,
+          multiplier: s.multiplier
         };
 
-        console.log("[evaluateTimetablePreview] 枠内訳:", { idx, attr: s.attr, breakdown, expectedSlotScore });
+        console.log("[evaluateTimetablePreview] 枠内訳:", {
+          idx,
+          attr: s.attr,
+          sumBeforeMult,
+          multiplier: s.multiplier,
+          expectedSlotScore,
+          breakdown
+        });
 
         return {
           idx,
@@ -2287,14 +2317,15 @@ function getUsedCost(p) {
           sizeMatch: s.sizeMatch,
           isLateSlot: s.isLateSlot,
           diceCount: s.diceCount,
-          sizeBaseFixed: s.sizeBaseFixed,
-          minGuarantee: s.minGuarantee,
-          skillFixedBonus: s.skillFixedBonus,
+          minDie: s.minDie,
+          sizeBaseFixed: s.fixedPts,
+          fixedPts: s.fixedPts,
+          oshiPts: s.oshiPts,
+          oshiBonus: s.oshiPts,
+          trendPts,
           skillPts: s.skillPts,
-          oshiBonus: s.oshiBonus,
-          trendPts: slotTrendPts,
-          totalFixed: s.sizeBaseFixed + s.skillFixedBonus + s.oshiBonus,
-          slotMultiplier: s.slotMultiplier,
+          totalFixed: Number((s.fixedPts + s.oshiPts + s.skillPts).toFixed(1)),
+          slotMultiplier: s.multiplier,
           isOshiGroup: s.isOshiGroup,
           exactSlotScore,
           expectedSlotScore,
@@ -2305,9 +2336,8 @@ function getUsedCost(p) {
       const exactTrendBonus = Number((rawTrendBonus * trendMultiplier).toFixed(1));
       const trendBonus = exactTrendBonus;
 
-      // 枠ごとの計算にトレンドptが含まれるため、全体合計では別途加算しない
       const totalFixedAndOshi = Number(
-        slots.reduce((sum, s) => sum + s.totalFixed + (s.trendPts || 0), 0).toFixed(1)
+        slots.reduce((sum, s) => sum + s.fixedPts + s.oshiPts + s.skillPts + (s.trendPts || 0), 0).toFixed(1)
       );
       const exactGrossTotal = slots.reduce((sum, s) => sum + s.exactSlotScore, 0);
 
@@ -2346,6 +2376,8 @@ function getUsedCost(p) {
     }
 
 
+
+
     // [MODIFIED] 全枠必須ルールを強制（空き枠がある場合は確定不可）
     function finishTimetablePlayer() {
       const p = state.players[state.activePlayer];
@@ -2376,8 +2408,26 @@ function getUsedCost(p) {
     // フェーズ5：ライブ開演
     // =========================================================================
 
-    // [MODIFIED] 一度裏向き（isFaceDown: true）で描画されたカードを、プログラム制御で表向きへ反転しつつダイス回転を開始
-    function revealCurrentSlotAndStartDice() {
+    // [NEW] 事前発動確認（属性変更・個数保証・最低出目）を経てダイス回転を開始する
+    function startCurrentSlotDiceRoll() {
+      const rev = state?.liveReveal;
+      if (!rev || rev.finishedAll || rev.penaltyStage !== "none" || rev.awaitingNextRound) return;
+      if (rev.cutinPlaying) return;
+
+      console.log("[startCurrentSlotDiceRoll] ダイス回転開始へ移行:", {
+        slotRound: rev.slotRound,
+        playerIdx: rev.playerIdx,
+        prevDicePhase: rev.dicePhase
+      });
+
+      rev.dicePhase = "spinning";
+      revealCurrentSlotAndStartDice({ skipPrePhase: true });
+      render();
+    }
+
+
+    // [MODIFIED] 最低出目（minDie）を反映し、ダイス前フェーズ／ダイス回転開始を制御する revealCurrentSlotAndStartDice
+    function revealCurrentSlotAndStartDice(options = {}) {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || rev.penaltyStage !== "none" || rev.awaitingNextRound) return;
 
@@ -2385,20 +2435,54 @@ function getUsedCost(p) {
       const currentSlot = currentP?.result?.slotDetails?.[rev.slotRound];
       if (!currentSlot) {
         rev.isSpinning = false;
+        rev.dicePhase = "done";
         return;
       }
 
+      const minDie = Math.min(6, Math.max(1, Number(currentSlot.minDie) || 1));
+      const diceCount = Math.max(1, Number(currentSlot.diceCount) || 1);
       const slotKey = `p5_active_slot_${rev.slotRound}_${currentP.id}`;
+
+      // 事前発動（属性変更・個数保証・最低出目）を先に提示するフェーズを挟む場合
+      if (!options.skipPrePhase && rev.dicePhase === "before") {
+        rev.isSpinning = false;
+        console.log("[revealCurrentSlotAndStartDice] ダイス前フェーズ待機:", {
+          player: currentP?.name,
+          slotNo: currentSlot.slotNo,
+          attr: currentSlot.attr,
+          diceCount,
+          minDie
+        });
+        if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
+          window.setTimeout(() => {
+            LivehouseCardUI.setFaceDownByKey(slotKey, false, { animate: true });
+          }, 120);
+        }
+        return;
+      }
+
+      rev.dicePhase = "spinning";
       rev.isSpinning = true;
-      rev.spinFaces = Array.from({ length: currentSlot.diceCount || 1 }, () => rollDie());
+      rev.spinFaces = Array.from({ length: diceCount }, () => rollDie(minDie));
+
+      console.log("[revealCurrentSlotAndStartDice] ダイス回転スタート:", {
+        player: currentP?.name,
+        slotNo: currentSlot.slotNo,
+        diceCount,
+        minDie,
+        spinFaces: rev.spinFaces
+      });
 
       window.setTimeout(() => {
         if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
           LivehouseCardUI.setFaceDownByKey(slotKey, false, { animate: true });
         }
-        startDiceSpinTicker();
+        if (typeof startDiceSpinTicker === "function") {
+          startDiceSpinTicker();
+        }
       }, 120);
     }
+
 
     // [NEW] 案内画面から現在の枠（rev.slotRound）の発表を開始する
     function startNextLiveSlotRound() {
@@ -2587,6 +2671,7 @@ function getUsedCost(p) {
       return false;
     }
 
+    // [MODIFIED] ダイス停止後の枠確定・事後スキルカットイン・トレンド判定を行う stopCurrentSlotDice
     async function stopCurrentSlotDice() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || !rev.isSpinning || rev.cutinPlaying) return;
@@ -2613,11 +2698,16 @@ function getUsedCost(p) {
         rev.revealedByPlayer[p.id].push(copiedSlot);
       }
       rev.isSpinning = false;
+      rev.dicePhase = "after";
       rev.cutinPlaying = true;
 
       console.log("[stopCurrentSlotDice] 枠確定:", {
         player: p?.name,
         slotRound: rev.slotRound + 1,
+        rolls: slotDetail?.rolls,
+        diceValue: slotDetail?.diceValue,
+        skillPts: slotDetail?.skillPts,
+        multiplier: slotDetail?.slotMultiplier,
         slotScore: slotDetail?.slotScore ?? 0,
         autoMode: rev.autoMode
       });
@@ -2625,7 +2715,7 @@ function getUsedCost(p) {
       render();
 
       try {
-        // 1) 枠ポイント・倍率・ワイルド属性に関わるスキルのみカットイン表示
+        // 1) ダイス後に反映されるポイント・倍率系スキルのカットイン
         const oshiEntry = slot?.type === "solo"
           ? slot.oshiRef
           : slot?.type === "group"
@@ -2634,9 +2724,9 @@ function getUsedCost(p) {
         const candidateSkills = [
           slot?.attachedSkill ? { skill: slot.attachedSkill, mode: "slot" } : null,
           oshiEntry?.attachedSkill ? { skill: oshiEntry.attachedSkill, mode: "idol" } : null
-        ].filter((item) => item && isSlotPointRelevantSkill(item.skill));
+        ].filter((item) => item && typeof isSlotPointRelevantSkill === "function" && isSlotPointRelevantSkill(item.skill));
 
-        console.log("[stopCurrentSlotDice] 対象スキル件数:", candidateSkills.length);
+        console.log("[stopCurrentSlotDice] 事後対象スキル件数:", candidateSkills.length);
 
         for (const item of candidateSkills) {
           const desc = typeof getSkillDescriptions === "function" ? getSkillDescriptions(item.skill) : null;
@@ -2644,14 +2734,14 @@ function getUsedCost(p) {
             ? (desc?.slotText || item.skill.name)
             : (desc?.idolText || item.skill.name);
           await playSkillCutin({
-            bannerText: "スキルカード発動！",
+            bannerText: "スキル効果発動！",
             skill: item.skill,
             effectText,
             stateKey: `p5_cutin_${p.id}_${rev.slotRound}_${item.skill.instanceId || item.skill.id || item.mode}`
           });
         }
 
-        // 2) 「1つ前の枠に対して、この枠の属性がつながっているか」を判定（Wildはさらに1つ前まで確認）
+        // 2) 前枠とのトレンド接続・ワイルド遡り判定
         const prevSlotDetail = rev.slotRound > 0 ? p?.result?.slotDetails?.[rev.slotRound - 1] : null;
         const prevPrevSlotDetail = rev.slotRound > 1 ? p?.result?.slotDetails?.[rev.slotRound - 2] : null;
         const trendId = state.trend?.id;
@@ -2695,12 +2785,14 @@ function getUsedCost(p) {
         }
       } finally {
         rev.cutinPlaying = false;
+        rev.dicePhase = "done";
         render();
         if (rev.autoMode && !rev.finishedAll) {
           scheduleAutoAdvance();
         }
       }
     }
+
 
 
 
@@ -2928,7 +3020,7 @@ function getUsedCost(p) {
       return total;
     }
 
-    // [MODIFIED] フェーズ5の進行ステップを進める（カットイン中は待機し、遡りWild発生時も通知）
+    // [MODIFIED] 次の手番・次ラウンド進行時に minDie と dicePhase を連携させる advanceLiveRevealStep
     async function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || rev.cutinPlaying) return;
@@ -2973,8 +3065,18 @@ function getUsedCost(p) {
         rev.playerIdx += 1;
         const nextP = state.players[rev.playerIdx];
         const nextSlot = nextP.result.slotDetails[rev.slotRound];
-        rev.isSpinning = Boolean(nextSlot);
-        rev.spinFaces = Array.from({ length: nextSlot?.diceCount || 1 }, () => rollDie());
+        const nextMinDie = Math.min(6, Math.max(1, Number(nextSlot?.minDie) || 1));
+        rev.dicePhase = nextSlot ? "before" : "done";
+        rev.isSpinning = false;
+        rev.spinFaces = Array.from({ length: nextSlot?.diceCount || 1 }, () => rollDie(nextMinDie));
+
+        console.log("[advanceLiveRevealStep] 次プレイヤーへ移行:", {
+          player: nextP?.name,
+          slotRound: rev.slotRound + 1,
+          dicePhase: rev.dicePhase,
+          nextMinDie
+        });
+
         render();
         if (nextSlot) {
           revealCurrentSlotAndStartDice();
@@ -2984,10 +3086,13 @@ function getUsedCost(p) {
       }
 
       if (rev.slotRound + 1 < maxSlots) {
-        stopDiceSpinTicker();
+        if (typeof stopDiceSpinTicker === "function") {
+          stopDiceSpinTicker();
+        }
         rev.slotRound += 1;
         rev.playerIdx = 0;
         rev.isSpinning = false;
+        rev.dicePhase = "before";
         rev.awaitingNextRound = true;
         addLog(`第${rev.slotRound}枠が完了しました。次は第${rev.slotRound + 1}枠へ進みます。`);
         render();
@@ -2997,7 +3102,7 @@ function getUsedCost(p) {
       rev.penaltyStage = "spinning";
       rev.penaltyPlayerIdx = 0;
       rev.confirmedPenalties = {};
-      rev.penaltySpinFace = rollDie();
+      rev.penaltySpinFace = rollDie(1);
       if (state.autoPlayTimer) {
         clearTimeout(state.autoPlayTimer);
         state.autoPlayTimer = null;
@@ -3015,6 +3120,7 @@ function getUsedCost(p) {
       }
       render();
     }
+
 
 
     // [NEW] カットイン演出用スリープ
@@ -3197,26 +3303,33 @@ function getUsedCost(p) {
       render();
     }
 
-    // [MODIFIED] 枠ごとの計算にトレンドptを反映し、全体合計ではトレンドボーナスを二重加算しない runLivePerformance
+    // [MODIFIED] 後半枠の基本倍率（+0.1）をスキルカード有無にかかわらず反映する runLivePerformance
     function runLivePerformance() {
       stopDiceSpinTicker();
 
       const trendMultiplier = Number(state.trend?.multiplier) > 0 ? Number(state.trend.multiplier) : 1;
       const trendId = state.trend?.id;
 
+      console.log("[runLivePerformance] 開演処理開始:", {
+        trendId,
+        trendMultiplier,
+        playerCount: state.players?.length || 0
+      });
+
       for (const p of state.players) {
         const maxSlots = Number(p?.venue?.maxSlots) || p.timetable.length || 1;
         const lateStartIdx = Math.floor(maxSlots / 2);
         const oshiList = Array.isArray(p?.oshis) ? p.oshis : [];
 
+        // 1. ダイス前処理（属性変更・ダイス個数・最低出目抽選）と各種ボーナス集計
         const draftSlots = p.timetable.map((slot, idx) => {
           const isGroup = slot.type === "group";
           const isSolo = slot.type === "solo";
           const isLateSlot = idx >= lateStartIdx;
           const isLastSlot = idx === maxSlots - 1;
 
-          const groupSize = isGroup ? slot.group.size : null;
-          const sizeMatch = isGroup && groupSize === p.venue.size;
+          const groupSize = isGroup ? slot.group?.size : null;
+          const sizeMatch = isGroup && groupSize === p.venue?.size;
 
           const slotSk = slot.attachedSkill;
           const slotFx = slotSk?.effects || {};
@@ -3229,11 +3342,22 @@ function getUsedCost(p) {
           const oshiSk = oshiEntry?.attachedSkill;
           const oshiFx = oshiSk?.effects || {};
 
-          let diceCount = isGroup ? getDiceCountByDistance(groupSize, p.venue.size) : 2;
-          if (isGroup && !sizeMatch && Number(oshiFx.idolGroupMinDice)) {
+          // 属性変更（ダイス前・トレンド判定前に確定）
+          let attr = resolveSlotBaseAttr(slot, p);
+          if (slotFx.slotOverrideAttr) {
+            attr = slotFx.slotOverrideAttr;
+          } else if (isSolo && oshiFx.idolSoloOverrideAttr) {
+            attr = oshiFx.idolSoloOverrideAttr;
+          } else if (isGroup && oshiFx.idolGroupOverrideAttr) {
+            attr = oshiFx.idolGroupOverrideAttr;
+          }
+
+          // ダイス個数保証（ダイス前）
+          let diceCount = isGroup ? getDiceCountByDistance(groupSize, p.venue?.size) : 2;
+          if (isGroup && Number(oshiFx.idolGroupMinDice)) {
             diceCount = Math.max(diceCount, Number(oshiFx.idolGroupMinDice));
           }
-          if (!sizeMatch && Number(slotFx.slotForceDice)) {
+          if (isGroup && !sizeMatch && Number(slotFx.slotForceDice)) {
             diceCount = Number(slotFx.slotForceDice);
           }
           if (isSolo && Number(oshiFx.idolSoloForceDice)) {
@@ -3241,86 +3365,77 @@ function getUsedCost(p) {
           }
           diceCount = Math.max(1, diceCount);
 
-          const rolls = Array.from({ length: diceCount }, () => rollDie());
-          const rawBestDie = Math.max(...rolls);
-          let guaranteedDie = rawBestDie;
+          // ダイス最低値保証（minDie〜6 で抽選）
+          let minDie = 1;
+          if (slotSk?.id === "sk_2") minDie = Math.max(minDie, 3);
+          if (isSolo && oshiSk?.id === "sk_4") minDie = Math.max(minDie, 3);
+          if (Number(slotFx.slotMinDie)) minDie = Math.max(minDie, Number(slotFx.slotMinDie));
+          if (isGroup && Number(oshiFx.idolGroupMinDie)) minDie = Math.max(minDie, Number(oshiFx.idolGroupMinDie));
+          if (isSolo && Number(oshiFx.idolSoloMinDie)) minDie = Math.max(minDie, Number(oshiFx.idolSoloMinDie));
+          minDie = Math.min(6, Math.max(1, minDie));
 
-          if (slotSk?.id === "sk_2" && guaranteedDie < 3) guaranteedDie = 3;
-          if (isSolo && oshiSk?.id === "sk_4" && guaranteedDie < 3) guaranteedDie = 3;
-          if (Number(slotFx.slotMinDie) && guaranteedDie < Number(slotFx.slotMinDie)) {
-            guaranteedDie = Number(slotFx.slotMinDie);
-          }
-          if (isSolo && Number(oshiFx.idolSoloMinDie) && guaranteedDie < Number(oshiFx.idolSoloMinDie)) {
-            guaranteedDie = Number(oshiFx.idolSoloMinDie);
-          }
+          const rolls = Array.from({ length: diceCount }, () => rollDie(minDie));
+          const diceValue = Math.max(...rolls);
 
-          let sizeBaseFixed = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
+          // 固定Pt（グループ規模基準、ソロは基準1）
+          let fixedPts = isGroup ? (SIZE_BASE_FIXED[groupSize] ?? 0) : 1;
           if (isSolo && Number.isFinite(Number(oshiFx.idolSoloOverrideFixed))) {
-            sizeBaseFixed = Number(oshiFx.idolSoloOverrideFixed);
+            fixedPts = Number(oshiFx.idolSoloOverrideFixed);
           }
 
-          let skillFixedBonus = 0;
-          if (slotSk?.id === "sk_1" || slotSk?.id === "sk_4") skillFixedBonus += 1;
-          if (slotSk?.id === "sk_3") skillFixedBonus += 2;
-          if (isSolo && oshiSk?.id === "sk_2") skillFixedBonus += 1;
-          if (Number(slotFx.slotFixedBonus)) skillFixedBonus += Number(slotFx.slotFixedBonus);
-          if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillFixedBonus += Number(oshiFx.idolSoloFixedBonus);
-
-          let skillDieBonus = 0;
-          if (isSolo && Number(oshiFx.idolSoloDieBonus)) {
-            skillDieBonus += Number(oshiFx.idolSoloDieBonus);
-          }
-          if (Number(slotFx.slotDieBonus)) {
-            skillDieBonus += Number(slotFx.slotDieBonus);
-          }
-
-          let oshiGroupBonus = 0;
-          let oshiSkillBonus = 0;
+          // 推しPt（推しカード保有時、複数メンバーならメンバー分加算）
+          let oshiPts = 0;
           if (isGroup && matchingGroupOshis.length > 0) {
             for (const gOshi of matchingGroupOshis) {
-              oshiGroupBonus += Number(slot.group?.oshiBonus) || 2;
-              const gSk = gOshi?.attachedSkill;
-              const gFx = gSk?.effects || {};
-              if (gSk?.id === "sk_1") oshiSkillBonus += 1;
-              if (gSk?.id === "sk_3") oshiSkillBonus += 2;
-              if (Number(gFx.idolGroupBonus)) oshiSkillBonus += Number(gFx.idolGroupBonus);
+              oshiPts += Number(slot.group?.oshiBonus) || 2;
+            }
+          } else if (isSolo && slot.oshiRef) {
+            oshiPts += Number(slot.oshiRef?.oshiBonus ?? slot.group?.oshiBonus) || 2;
+          }
+
+          // スキルPt（ダイス出目加点などのスキル由来ポイントを集約）
+          let skillDieBonus = 0;
+          if (Number(slotFx.slotDieBonus)) skillDieBonus += Number(slotFx.slotDieBonus);
+          if (isSolo && Number(oshiFx.idolSoloDieBonus)) skillDieBonus += Number(oshiFx.idolSoloDieBonus);
+          if (isGroup && matchingGroupOshis.length > 0) {
+            for (const gOshi of matchingGroupOshis) {
+              const gFx = gOshi?.attachedSkill?.effects || {};
+              const gDieBonus = Number(gFx.idolGroupDieBonus) || Number(gFx.idolGroupBonus) || 0;
+              skillDieBonus += gDieBonus;
             }
           }
 
-          let slotMultiplier = 1;
-          let skillMultBonus = 0;
+          let skillExtraPts = 0;
+          if (Number(slotFx.slotFixedBonus)) skillExtraPts += Number(slotFx.slotFixedBonus);
+          if (isSolo && Number(oshiFx.idolSoloFixedBonus)) skillExtraPts += Number(oshiFx.idolSoloFixedBonus);
+
+          const skillPts = Number((skillDieBonus + skillExtraPts).toFixed(1));
+
+          // 倍率（後半枠の基本 +0.1 に加え、スキル倍率増加を全枠共通で単純加算）
+          let multiplier = 1;
           if (isLateSlot) {
-            slotMultiplier += 0.1;
-            if (Number(slotFx.slotLateExtraMult)) {
-              const lateMult = Number(slotFx.slotLateExtraMult);
-              slotMultiplier += lateMult;
-              skillMultBonus += lateMult;
+            multiplier += 0.1;
+          }
+          if (Number(slotFx.slotMultBonus)) multiplier += Number(slotFx.slotMultBonus);
+          if (Number(slotFx.slotLateExtraMult)) multiplier += Number(slotFx.slotLateExtraMult);
+          if (isSolo && Number(oshiFx.idolSoloMultBonus)) multiplier += Number(oshiFx.idolSoloMultBonus);
+          if (isGroup && matchingGroupOshis.length > 0) {
+            for (const gOshi of matchingGroupOshis) {
+              const gFx = gOshi?.attachedSkill?.effects || {};
+              if (Number(gFx.idolGroupMultBonus)) multiplier += Number(gFx.idolGroupMultBonus);
+              if (Number(gFx.idolGroupLastSlotMult)) multiplier += Number(gFx.idolGroupLastSlotMult);
             }
           }
-          if (Number(slotFx.slotMultBonus)) {
-            const sMult = Number(slotFx.slotMultBonus);
-            slotMultiplier += sMult;
-            skillMultBonus += sMult;
-          }
-          if (isSolo && Number(oshiFx.idolSoloMultBonus)) {
-            const oMult = Number(oshiFx.idolSoloMultBonus);
-            slotMultiplier += oMult;
-            skillMultBonus += oMult;
-          }
-          if (isLastSlot && Number(oshiFx.idolGroupLastSlotMult)) {
-            const lMult = Number(oshiFx.idolGroupLastSlotMult);
-            slotMultiplier += lMult;
-            skillMultBonus += lMult;
-          }
-          slotMultiplier = Math.max(0.1, slotMultiplier);
+          multiplier = Math.max(0.1, Number(multiplier.toFixed(2)));
 
-          let attr = resolveSlotBaseAttr(slot, p);
-          if (slotFx.slotOverrideAttr) attr = slotFx.slotOverrideAttr;
-          else if (isGroup && oshiFx.idolGroupOverrideAttr) attr = oshiFx.idolGroupOverrideAttr;
-
-          const totalSkillFixed = Number((skillFixedBonus + oshiSkillBonus).toFixed(1));
-          const totalSkillPts = Number((totalSkillFixed + skillDieBonus).toFixed(1));
-          const bestDie = guaranteedDie + skillDieBonus;
+          console.log("[runLivePerformance] 枠倍率計算:", {
+            playerName: p.name,
+            slotNo: idx + 1,
+            isLateSlot,
+            hasSlotSkill: Boolean(slotSk),
+            hasOshiSkill: Boolean(oshiSk),
+            multiplier
+          });
 
           return {
             slotNo: idx + 1,
@@ -3331,24 +3446,28 @@ function getUsedCost(p) {
             attr,
             colorCategory: !isGroup ? slot.idol.colorCategory : "",
             isLateSlot,
-            slotMultiplier,
-            skillMultBonus,
+            isLastSlot,
+            slotMultiplier: multiplier,
             diceCount,
+            minDie,
             sizeMatch,
             rolls,
-            rawBestDie,
-            guaranteedDie,
-            bestDie,
-            sizeBaseFixed,
-            skillFixedBonus: totalSkillFixed,
+            diceValue,
+            rawBestDie: diceValue,
+            guaranteedDie: diceValue,
+            bestDie: diceValue,
+            fixedPts,
+            sizeBaseFixed: fixedPts,
+            oshiPts,
+            oshiGroupBonus: oshiPts,
+            oshiCount: matchingGroupOshis.length,
             skillDieBonus,
-            skillPts: totalSkillPts,
-            oshiGroupBonus,
-            oshiCount: matchingGroupOshis.length
+            skillPts,
+            skillFixedBonus: skillPts
           };
         });
 
-        // 1つ前の枠との接続を基準に枠ごとのトレンドptを算出
+        // 2. トレンドPt（トレンドに即した並びでコンボが繋がった場合、後ろ側にボーナスPt）
         const slotTrendPtsList = draftSlots.map(() => 0);
         let rawTrendBonus = 0;
 
@@ -3372,28 +3491,30 @@ function getUsedCost(p) {
           else if (uniqueReal.size >= 3) rawTrendBonus = 3;
         }
 
+        // 3. 枠スコア計算: (ダイス値 + 固定Pt + 推しPt + トレンドPt + スキルPt) × 倍率
         let exactSlotSum = 0;
         let rawPoints = 0;
         const slotDetails = draftSlots.map((d, idx) => {
           const trendPts = slotTrendPtsList[idx] || 0;
-          const addBonus = Number((d.sizeBaseFixed + d.skillFixedBonus + d.oshiGroupBonus).toFixed(1));
-          const baseSlotScore = d.bestDie + addBonus + trendPts;
-          const exactSlotScore = baseSlotScore * d.slotMultiplier;
+          const sumBeforeMult = d.diceValue + d.fixedPts + d.oshiPts + trendPts + d.skillPts;
+          const exactSlotScore = sumBeforeMult * d.slotMultiplier;
           const slotScore = Number(exactSlotScore.toFixed(1));
 
           const breakdown = {
-            diceBase: d.rawBestDie,
-            rawBestDie: d.rawBestDie,
-            guaranteedDie: d.guaranteedDie,
-            bestDie: d.bestDie,
-            fixedBase: d.sizeBaseFixed,
-            oshiBonus: d.oshiGroupBonus,
+            diceValue: d.diceValue,
+            diceBase: d.diceValue,
+            rawBestDie: d.diceValue,
+            guaranteedDie: d.diceValue,
+            bestDie: d.diceValue,
+            minDie: d.minDie,
+            fixedPts: d.fixedPts,
+            fixedBase: d.fixedPts,
+            oshiPts: d.oshiPts,
+            oshiBonus: d.oshiPts,
             oshiCount: d.oshiCount,
             trendPts,
-            skillFixed: d.skillFixedBonus,
-            skillDieBonus: d.skillDieBonus,
             skillPts: d.skillPts,
-            skillMultBonus: d.skillMultBonus,
+            skillDieBonus: d.skillDieBonus,
             multiplier: d.slotMultiplier
           };
 
@@ -3401,15 +3522,13 @@ function getUsedCost(p) {
             playerName: p.name,
             slotNo: d.slotNo,
             rolls: d.rolls,
-            rawBestDie: d.rawBestDie,
-            bestDie: d.bestDie,
-            sizeBaseFixed: d.sizeBaseFixed,
-            oshiGroupBonus: d.oshiGroupBonus,
+            minDie: d.minDie,
+            diceValue: d.diceValue,
+            fixedPts: d.fixedPts,
+            oshiPts: d.oshiPts,
             trendPts,
-            skillFixedBonus: d.skillFixedBonus,
-            skillDieBonus: d.skillDieBonus,
             skillPts: d.skillPts,
-            slotMultiplier: d.slotMultiplier,
+            multiplier: d.slotMultiplier,
             slotScore
           });
 
@@ -3419,7 +3538,7 @@ function getUsedCost(p) {
           return {
             ...d,
             trendPts,
-            addBonus,
+            addBonus: Number((d.fixedPts + d.oshiPts + d.skillPts).toFixed(1)),
             exactSlotScore,
             slotScore,
             breakdown
@@ -3427,13 +3546,12 @@ function getUsedCost(p) {
         });
 
         const trendBonus = Number((rawTrendBonus * trendMultiplier).toFixed(1));
-        // 枠ごとの計算にトレンドptを織り込んでいるため、全体合計では別途加算しない
         const exactGrossScore = exactSlotSum;
         const grossScore = Number(exactGrossScore.toFixed(1));
 
         const usedCost = getUsedCost(p);
         const diffCost = Math.abs((Number(p?.venue?.budget) || 0) - usedCost);
-        const penaltyDie = rollDie();
+        const penaltyDie = rollDie(1);
         const penalty = diffCost * penaltyDie;
 
         const exactFinalScore = exactGrossScore - penalty;
@@ -3475,12 +3593,12 @@ function getUsedCost(p) {
         playerIdx: 0,
         revealedByPlayer,
         isSpinning: false,
-        spinFaces: [rollDie()],
+        spinFaces: [rollDie(1)],
         awaitingNextRound: true,
         penaltyStage: "none",
         penaltyPlayerIdx: 0,
         confirmedPenalties: {},
-        penaltySpinFace: rollDie(),
+        penaltySpinFace: rollDie(1),
         autoMode: false,
         finishedAll: false
       };
@@ -3494,6 +3612,8 @@ function getUsedCost(p) {
         revealCurrentSlotAndStartDice();
       }
     }
+
+
 
     // =========================================================================
     // 描画（Render）
@@ -4315,11 +4435,53 @@ function getUsedCost(p) {
     }
 
 
-    // [MODIFIED] フェーズ5描画：ダイス結果の内訳色分け・未発動非表示・スキルポイント発光反映
+    // [MODIFIED] 事前発動スキル演出（ダイス前）と事後発動スキル演出・内訳順（例A＋例B）に対応させた renderPhase5
     function renderPhase5() {
       const rev = state.liveReveal;
       const headingText = state.isSoloMode ? "📊 1人用スコア試算・ダイス公開" : "🎤 ライブ開演・枠ごとサイコロ公開";
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+
+      console.log("[renderPhase5] 描画開始:", {
+        hasRev: Boolean(rev),
+        finishedAll: Boolean(rev?.finishedAll),
+        penaltyStage: rev?.penaltyStage || "none",
+        slotRound: rev?.slotRound,
+        playerIdx: rev?.playerIdx,
+        isSpinning: Boolean(rev?.isSpinning),
+        dicePhase: rev?.dicePhase || null
+      });
+
+      // 事前発動スキル（ダイスを振る前：属性変更・ダイス個数保証・最低出目保証）の要約配列を作るローカル補助
+      const getPreDiceEffectBadges = (slotDetail) => {
+        if (!slotDetail) return [];
+        const list = [];
+        if (slotDetail.attr) {
+          const attrLabel = (typeof ATTR_LABEL !== "undefined" && ATTR_LABEL[slotDetail.attr]) || slotDetail.attr;
+          list.push(`属性：${attrLabel}`);
+        }
+        if (Number(slotDetail.diceCount) > 0) {
+          list.push(`ダイス ${Number(slotDetail.diceCount)}個`);
+        }
+        if (Number(slotDetail.minDie) > 1) {
+          list.push(`出目 ${Number(slotDetail.minDie)}〜6 抽選`);
+        }
+        return list;
+      };
+
+      // 事後発動スキル（ダイスを振ったあと：スキルPt・倍率）の要約配列を作るローカル補助
+      const getPostDiceEffectBadges = (slotDetail) => {
+        if (!slotDetail) return [];
+        const list = [];
+        const skillPts = Number(slotDetail.skillPts ?? slotDetail.breakdown?.skillPts ?? 0);
+        if (skillPts !== 0) {
+          list.push(`スキルPt ${skillPts > 0 ? `+${skillPts}` : skillPts}`);
+        }
+        const mult = Number(slotDetail.slotMultiplier ?? slotDetail.breakdown?.multiplier ?? 1);
+        if (mult !== 1) {
+          list.push(`倍率 ×${mult}`);
+        }
+        return list;
+      };
 
       const renderSlotCard = (slotDetail, size, stateKey, isFaceDown = false) => {
         if (!canUseCardUi) {
@@ -4425,6 +4587,10 @@ function getUsedCost(p) {
           : [];
         const maxSlots = state.venue?.maxSlots || Math.max(0, ...state.players.map((pl) => pl.result.slotDetails.length));
 
+        const isBeforeDice = Boolean(currentSlot && !rev.isSpinning && rev.dicePhase === "before");
+        const preBadges = getPreDiceEffectBadges(currentSlot);
+        const postBadges = getPostDiceEffectBadges(currentSlot);
+
         const trendId = state?.trend?.id;
         const trendMultiplier = Number(state?.trend?.multiplier) > 0 ? Number(state.trend.multiplier) : 1;
         const prevCurrentSlot = rev.slotRound > 0 ? currentP.result.slotDetails[rev.slotRound - 1] : null;
@@ -4449,9 +4615,11 @@ function getUsedCost(p) {
                   ${rev.autoMode ? "⏩ 自動送りモード中" : "⏩ 以降は自動送りに切替"}
                 </button>
                 ${currentSlot ? (
-                  rev.isSpinning
-                    ? `<button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="stopCurrentSlotDice()">🎲 サイコロを止めて第${rev.slotRound + 1}枠を確定！</button>`
-                    : `<button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="advanceLiveRevealStep()">次の手番へ進む →</button>`
+                  isBeforeDice
+                    ? `<button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="startCurrentSlotDiceRoll()">🎲 ダイスを振る（${currentSlot.diceCount}個）</button>`
+                    : rev.isSpinning
+                      ? `<button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="stopCurrentSlotDice()">🎲 サイコロを止めて第${rev.slotRound + 1}枠を確定！</button>`
+                      : `<button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="advanceLiveRevealStep()">次の手番へ進む →</button>`
                 ) : `
                   <button class="primary" ${rev.cutinPlaying ? "disabled" : ""} onclick="advanceLiveRevealStep()">（この枠なし）次へ進む →</button>
                 `}
@@ -4467,7 +4635,7 @@ function getUsedCost(p) {
             ${currentSlot ? `
               <div class="item-card" style="padding:16px; margin-bottom:16px; border-color:var(--accent); display:flex; flex-wrap:wrap; gap:18px; align-items:center;">
                 <div>
-                  ${renderSlotCard(currentSlot, "lg", `p5_active_slot_${rev.slotRound}_${currentP.id}`, true)}
+                  ${renderSlotCard(currentSlot, "lg", `p5_active_slot_${rev.slotRound}_${currentP.id}`, isBeforeDice)}
                 </div>
 
                 <div style="flex:1; min-width:240px; display:flex; flex-direction:column; gap:10px;">
@@ -4476,13 +4644,29 @@ function getUsedCost(p) {
                     <strong style="font-size:1.1rem; margin-left:6px;">${currentSlot.label}</strong>
                     <span class="tag attr-${currentSlot.attr}">${ATTR_LABEL[currentSlot.attr]}</span>
                   </div>
+
+                  <div style="font-size:0.84rem; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                    <span class="muted">①ダイス前：</span>
+                    ${preBadges.map((b) => `<span class="tag">${b}</span>`).join("")}
+                  </div>
+
                   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:700;">
-                    ${rev.isSpinning ? `
+                    ${isBeforeDice ? `
+                      <span class="muted" style="font-size:0.9rem;">②出目抽選待機中（属性・個数・最低出目を確認してからダイスを振ります）</span>
+                    ` : rev.isSpinning ? `
                       <span id="live-dice-faces" style="display:flex; gap:6px; flex-wrap:wrap;">
                         ${spinningDice.map((val, i) => `<span class="tag" style="font-size:0.95rem; padding:4px 8px;">🎲${i + 1}: <strong>${val}</strong></span>`).join("")}
                       </span>
                     ` : `
-                      ${currentBreakdownView.html}
+                      <div style="width:100%; display:flex; flex-direction:column; gap:6px;">
+                        <div>${currentBreakdownView.html}</div>
+                        ${postBadges.length > 0 ? `
+                          <div style="font-size:0.84rem; font-weight:600; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+                            <span class="muted">③ダイス後：</span>
+                            ${postBadges.map((b) => `<span class="tag">${b}</span>`).join("")}
+                          </div>
+                        ` : ""}
+                      </div>
                       ${currentSlot.attr === "Wild" ? `<span class="muted" style="font-size:0.8rem;">（後続カードで遡り加点あり）</span>` : ""}
                     `}
                   </div>
@@ -4521,13 +4705,19 @@ function getUsedCost(p) {
                             );
                             const trendPts = hasTrendLink ? Number((2 * trendMultiplier).toFixed(1)) : 0;
                             const cardBreakdown = buildSlotScoreBreakdownView(c, pl.id, rev, trendPts);
+                            const cPre = getPreDiceEffectBadges(c);
+                            const cPost = getPostDiceEffectBadges(c);
                             return `
                               <div class="item-card" style="background:var(--bg); padding:10px; align-items:center; width:100%;">
                                 ${renderSlotCard(c, "md", `p5_done_${pl.id}_${c.slotNo}_${cIdx}`, false)}
                                 <div style="display:flex; justify-content:space-between; gap:6px; align-items:center; width:100%; margin-top:4px;">
                                   <span class="tag">第${c.slotNo}枠</span>
                                 </div>
-                                ${cardBreakdown.html}
+                                <div style="font-size:0.75rem; width:100%; display:flex; flex-direction:column; gap:4px;">
+                                  <div class="muted">①事前：${cPre.join(" / ") || "なし"}</div>
+                                  <div>${cardBreakdown.html}</div>
+                                  <div class="muted">③事後：${cPost.join(" / ") || "なし"}</div>
+                                </div>
                                 ${hasRetro ? `
                                   <div class="ok" style="font-size:0.78rem; text-align:center;">
                                     ✨ 遡り連携 +${c.retroWildBonus}pt${c.retroWildAttr ? `（${ATTR_LABEL[c.retroWildAttr] || c.retroWildAttr}扱い）` : ""}
@@ -4581,11 +4771,17 @@ function getUsedCost(p) {
                       : `<div style="display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start;">
                           ${r.slotDetails.map((s, sIdx) => {
                             const finalBreakdown = buildSlotScoreBreakdownView(s, p.id, { finishedAll: true }, 0);
+                            const sPre = getPreDiceEffectBadges(s);
+                            const sPost = getPostDiceEffectBadges(s);
                             return `
                               <div class="item-card" style="padding:8px; align-items:center; gap:6px;">
                                 ${renderSlotCard(s, "md", `p5_final_slot_${p.id}_${s.slotNo}_${sIdx}`, false)}
                                 <span class="tag">第${s.slotNo}枠：<strong>${s.slotScore}pt</strong></span>
-                                ${finalBreakdown.html}
+                                <div style="font-size:0.75rem; width:100%; display:flex; flex-direction:column; gap:4px;">
+                                  <div class="muted">①事前：${sPre.join(" / ") || "なし"}</div>
+                                  <div>${finalBreakdown.html}</div>
+                                  <div class="muted">③事後：${sPost.join(" / ") || "なし"}</div>
+                                </div>
                               </div>
                             `;
                           }).join("")}
@@ -4647,7 +4843,8 @@ function getUsedCost(p) {
     }
 
 
-    // [MODIFIED] ダイス採用値は素の最大値（rawBestDie）を出し、スキルptと二重表示されないようにする
+
+    // [MODIFIED] ダイス値・固定Pt・推しPt・トレンドPt・スキルPt・倍率を明確に分けて表示する buildSlotScoreBreakdownView
     function buildSlotScoreBreakdownView(slotDetail, playerId, rev, trendPts = 0) {
       if (!slotDetail) {
         return { html: "", hasSkillPoint: false };
@@ -4656,45 +4853,61 @@ function getUsedCost(p) {
       const bd = slotDetail.breakdown || {};
       const diceCount = Number(slotDetail.diceCount) || (Array.isArray(slotDetail.rolls) ? slotDetail.rolls.length : 0);
       const rolls = Array.isArray(slotDetail.rolls) ? slotDetail.rolls : [];
+      const minDie = Math.min(6, Math.max(1, Number(slotDetail.minDie ?? bd.minDie ?? 1) || 1));
 
-      // ダイス表示は素の出目最大値（rawBestDie）を優先してスキル出目加点と分ける
-      const displayBestDie = Number.isFinite(Number(bd.rawBestDie))
-        ? Number(bd.rawBestDie)
-        : Number.isFinite(Number(slotDetail.rawBestDie))
-          ? Number(slotDetail.rawBestDie)
-          : Number(slotDetail.bestDie) || 0;
+      // ダイス値はサイコロの出目そのもの
+      const displayDiceValue = Number.isFinite(Number(slotDetail.diceValue))
+        ? Number(slotDetail.diceValue)
+        : Number.isFinite(Number(bd.diceValue))
+          ? Number(bd.diceValue)
+          : Number.isFinite(Number(bd.rawBestDie))
+            ? Number(bd.rawBestDie)
+            : Number(slotDetail.bestDie) || 0;
 
-      // 固定ポイント（白）
-      const fixedPts = Number.isFinite(Number(bd.fixedBase))
-        ? Number(bd.fixedBase)
-        : Math.max(0, Number(slotDetail.addBonus) || 0);
+      // 固定Pt（グループ規模基準など）
+      const fixedPts = Number.isFinite(Number(slotDetail.fixedPts))
+        ? Number(slotDetail.fixedPts)
+        : Number.isFinite(Number(bd.fixedPts))
+          ? Number(bd.fixedPts)
+          : Number.isFinite(Number(bd.fixedBase))
+            ? Number(bd.fixedBase)
+            : 0;
 
-      // 推しボーナス（ピンク）
-      const oshiPts = Number.isFinite(Number(bd.oshiBonus))
-        ? Number(bd.oshiBonus)
-        : 0;
+      // 推しPt（推しカード保有時・複数メンバー加算）
+      const oshiPts = Number.isFinite(Number(slotDetail.oshiPts))
+        ? Number(slotDetail.oshiPts)
+        : Number.isFinite(Number(bd.oshiPts))
+          ? Number(bd.oshiPts)
+          : Number.isFinite(Number(bd.oshiBonus))
+            ? Number(bd.oshiBonus)
+            : 0;
 
-      // トレンドポイント（緑）
+      // トレンドPt
       const trendScore = Number(trendPts) || 0;
 
-      // スキルによるポイント（紫）：スキル固定pt（推しカードスキル含む）＋ スキル出目加点
-      const skillFixedPts = Number(bd.skillFixed) || 0;
-      const skillDiePts = Number(bd.skillDieBonus) || 0;
-      const skillPts = Number((skillFixedPts + skillDiePts).toFixed(1));
+      // スキルPt（ダイス出目加点などのスキル由来ポイントを集約）
+      const skillPts = Number.isFinite(Number(slotDetail.skillPts))
+        ? Number(slotDetail.skillPts)
+        : Number.isFinite(Number(bd.skillPts))
+          ? Number(bd.skillPts)
+          : Number(((Number(bd.skillFixed) || 0) + (Number(bd.skillDieBonus) || 0)).toFixed(1));
 
-      // 倍率（白）：slotMultiplier（スキル倍率付与もここに含まれる）
-      const multiplier = Number(slotDetail.slotMultiplier) > 0 ? Number(slotDetail.slotMultiplier) : 1;
+      // 倍率
+      const multiplier = Number(slotDetail.slotMultiplier ?? bd.multiplier) > 0
+        ? Number(slotDetail.slotMultiplier ?? bd.multiplier)
+        : 1;
       const hasMultiplier = Math.abs(multiplier - 1) > 0.001;
 
-      const hasSkillPoint = skillPts > 0 || Number(bd.skillMultBonus) > 0;
-      const glowClass = hasSkillPoint && !rev?.cutinPlaying ? "is-skill-glow" : "";
+      const hasSkillPoint = skillPts > 0 || hasMultiplier || minDie > 1 || diceCount > 0;
+      const glowClass = (skillPts > 0 || hasMultiplier) && !rev?.cutinPlaying ? "is-skill-glow" : "";
 
       const parts = [];
 
       if (diceCount > 0) {
-        const rollsText = rolls.length > 0 ? `[${rolls.join(", ")}] 採用${displayBestDie}` : `採用${displayBestDie}`;
+        const minLabel = minDie > 1 ? `・${minDie}〜6` : "";
+        const rollsText = rolls.length > 0 ? `[${rolls.join(", ")}] 出目${displayDiceValue}` : `出目${displayDiceValue}`;
         parts.push(
-          `<span class="tag" style="color:#f8fafc;">🎲 ${diceCount}個（${rollsText}）</span>`
+          `<span class="tag" style="color:#f8fafc;">🎲 ${diceCount}個${minLabel}（${rollsText}）</span>`
         );
       }
 
@@ -4735,13 +4948,13 @@ function getUsedCost(p) {
         playerId,
         slotNo: slotDetail.slotNo,
         diceCount,
-        displayBestDie,
+        minDie,
+        displayDiceValue,
         fixedPts,
         oshiPts,
         trendScore,
         skillPts,
         multiplier,
-        hasSkillPoint,
         totalDisp
       });
 
@@ -4750,6 +4963,7 @@ function getUsedCost(p) {
         hasSkillPoint
       };
     }
+
 
 
 

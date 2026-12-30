@@ -32,29 +32,237 @@ const LivehouseCardUI = (() => {
     if (lower === "wild") return "Wild";
     return raw;
   }
-  function getSkillEffectLines(data) {
-    if (typeof window.getSkillDescriptions === "function") {
-      const desc = window.getSkillDescriptions(data);
-      return [
-        `競り：${desc.instantText || "なし"}`,
-        `推し/ソロ：${desc.idolText || "なし"}`,
-        `枠付与：${desc.slotText || "なし"}`
-      ];
+
+    // [NEW] スキル効果を読みやすい文章調へ変換する専用フォーマッタ
+    function formatSkillEffectSentences(skill) {
+      const fx = skill?.effects || {};
+
+      const fmtSigned = (num) => {
+        const n = Number(num);
+        if (!Number.isFinite(n) || n === 0) return "±0";
+        return n > 0 ? `+${n}` : `${n}`;
+      };
+
+      const fmtDecimalSigned = (num) => {
+        const n = Number(num);
+        if (!Number.isFinite(n) || n === 0) return "±0";
+        const formatted = Number(n.toFixed(2));
+        return formatted > 0 ? `+${formatted}` : `${formatted}`;
+      };
+
+      // 競り（共通）
+      const instantSentences = [];
+      if (Number(fx.instantDiceBonus)) {
+        instantSentences.push(
+          `競りの時、ダイス出目に${fmtSigned(fx.instantDiceBonus)}加算`
+        );
+      }
+
+      // ソロ出撃時
+      const soloSentences = [];
+      if (Number(fx.idolSoloCostDelta)) {
+        soloSentences.push(
+          `ソロ出撃時、コストを${fmtSigned(fx.idolSoloCostDelta)}調整（最低0）`
+        );
+      }
+      if (Number(fx.idolSoloDieBonus)) {
+        soloSentences.push(
+          `ソロ出撃時、ダイスを振ったあとスキルPtに${fmtSigned(fx.idolSoloDieBonus)}pt加算`
+        );
+      }
+      if (Number(fx.idolSoloForceDice)) {
+        soloSentences.push(
+          `ソロ出撃時、ダイスを振る前に振れる個数を${Number(fx.idolSoloForceDice)}個に保証`
+        );
+      }
+      if (Number(fx.idolSoloMinDie)) {
+        soloSentences.push(
+          `ソロ出撃時、ダイスを振る前に出目を${Number(fx.idolSoloMinDie)}〜6で抽選`
+        );
+      }
+      if (Number(fx.idolSoloMultBonus)) {
+        soloSentences.push(
+          `ソロ出撃時、ダイスを振ったあと倍率に${fmtDecimalSigned(fx.idolSoloMultBonus)}加算`
+        );
+      }
+      if (fx.idolSoloOverrideAttr) {
+        soloSentences.push(
+          `ソロ出撃時、ダイスを振る前に属性を${fx.idolSoloOverrideAttr}へ変更`
+        );
+      }
+
+      // 所属グループ配置時
+      const groupSentences = [];
+      if (Number(fx.idolGroupCostDelta)) {
+        groupSentences.push(
+          `所属グループ配置時、コストを${fmtSigned(fx.idolGroupCostDelta)}調整（最低0）`
+        );
+      }
+      if (Number(fx.idolGroupDieBonus) || Number(fx.idolGroupBonus)) {
+        const gDieBonus = Number(fx.idolGroupDieBonus) || Number(fx.idolGroupBonus);
+        groupSentences.push(
+          `所属グループ配置時、ダイスを振ったあとスキルPtに${fmtSigned(gDieBonus)}pt加算`
+        );
+      }
+      if (Number(fx.idolGroupMinDice)) {
+        groupSentences.push(
+          `所属グループ配置時、ダイスを振る前にダイス個数を最低${Number(fx.idolGroupMinDice)}個に保証`
+        );
+      }
+      if (Number(fx.idolGroupMinDie)) {
+        groupSentences.push(
+          `所属グループ配置時、ダイスを振る前に出目を${Number(fx.idolGroupMinDie)}〜6で抽選`
+        );
+      }
+      if (Number(fx.idolGroupMultBonus) || Number(fx.idolGroupLastSlotMult)) {
+        const gMultBonus = Number(fx.idolGroupMultBonus) || Number(fx.idolGroupLastSlotMult);
+        groupSentences.push(
+          `所属グループ配置時、ダイスを振ったあと倍率に${fmtDecimalSigned(gMultBonus)}加算`
+        );
+      }
+      if (fx.idolGroupOverrideAttr) {
+        groupSentences.push(
+          `所属グループ配置時、ダイスを振る前に属性を${fx.idolGroupOverrideAttr}へ変更`
+        );
+      }
+
+      // 枠付与
+      const slotSentences = [];
+      if (Number(fx.slotCostDelta)) {
+        slotSentences.push(
+          `枠付与時、コストを${fmtSigned(fx.slotCostDelta)}調整（最低0）`
+        );
+      }
+      if (Number(fx.slotDieBonus)) {
+        slotSentences.push(
+          `枠付与時、ダイスを振ったあとスキルPtに${fmtSigned(fx.slotDieBonus)}pt加算`
+        );
+      }
+      if (Number(fx.slotForceDice)) {
+        slotSentences.push(
+          `枠付与時、ダイスを振る前にダイス個数を${Number(fx.slotForceDice)}個に保証`
+        );
+      }
+      if (Number(fx.slotMinDie)) {
+        slotSentences.push(
+          `枠付与時、ダイスを振る前に出目を${Number(fx.slotMinDie)}〜6で抽選`
+        );
+      }
+      if (Number(fx.slotMultBonus) || Number(fx.slotLateExtraMult)) {
+        const sMultBonus = Number(fx.slotMultBonus) || Number(fx.slotLateExtraMult);
+        slotSentences.push(
+          `枠付与時、ダイスを振ったあと倍率に${fmtDecimalSigned(sMultBonus)}加算`
+        );
+      }
+      if (fx.slotOverrideAttr) {
+        slotSentences.push(
+          `枠付与時、ダイスを振る前に属性を${fx.slotOverrideAttr}へ変更`
+        );
+      }
+
+      const instantText = instantSentences.length
+        ? instantSentences.join(" / ")
+        : (skill?.instantDesc || "効果なし");
+      const soloText = soloSentences.length
+        ? soloSentences.join(" / ")
+        : "効果なし";
+      const groupText = groupSentences.length
+        ? groupSentences.join(" / ")
+        : "効果なし";
+      const slotText = slotSentences.length
+        ? slotSentences.join(" / ")
+        : (skill?.slotAttachDesc || "効果なし");
+
+      const result = {
+        instantText,
+        soloText,
+        groupText,
+        idolText: `ソロ: ${soloText} ／ グループ: ${groupText}`,
+        slotText,
+        lines: [
+          `競り：${instantText}`,
+          `ソロ出撃時：${soloText}`,
+          `所属グループ配置時：${groupText}`,
+          `枠付与：${slotText}`
+        ]
+      };
+
+      console.log("[formatSkillEffectSentences] 生成結果:", {
+        id: skill?.id,
+        name: skill?.name,
+        result
+      });
+
+      return result;
     }
-    if (typeof window.describeSkillEffects === "function") {
-      const desc = window.describeSkillEffects(data);
-      return [
-        `競り：${desc.instantText || "なし"}`,
-        `推し/ソロ：${desc.idolText || "なし"}`,
-        `枠付与：${desc.slotText || "なし"}`
-      ];
+
+    // [MODIFIED] 専用フォーマッタを利用して効果説明を返す describeSkillEffects
+    function describeSkillEffects(skill) {
+      console.log("[describeSkillEffects] 呼び出し:", {
+        id: skill?.id,
+        name: skill?.name,
+        hasFormatter: typeof formatSkillEffectSentences === "function"
+      });
+
+      if (typeof formatSkillEffectSentences === "function") {
+        return formatSkillEffectSentences(skill);
+      }
+
+      return {
+        instantText: skill?.instantDesc || "効果なし",
+        soloText: "効果なし",
+        groupText: "効果なし",
+        idolText: skill?.idolAttachDesc || "効果なし",
+        slotText: skill?.slotAttachDesc || "効果なし"
+      };
     }
-    return [
-      `競り：${data.instantDesc || "なし"}`,
-      `推し/ソロ：${data.idolAttachDesc || "なし"}`,
-      `枠付与：${data.slotAttachDesc || "なし"}`
-    ];
-  }
+
+    // [MODIFIED] 「ソロ出撃時」と「所属グループ配置時」を分けてカード表示用行を生成する getSkillEffectLines
+    function getSkillEffectLines(data) {
+      console.log("[getSkillEffectLines] 入力:", {
+        id: data?.id,
+        name: data?.name,
+        hasFormatter: typeof window.formatSkillEffectSentences === "function" || typeof formatSkillEffectSentences === "function"
+      });
+
+      if (typeof window.formatSkillEffectSentences === "function") {
+        const formatted = window.formatSkillEffectSentences(data);
+        const lines = Array.isArray(formatted?.lines)
+          ? formatted.lines
+          : [
+              `競り：${formatted?.instantText || "効果なし"}`,
+              `ソロ出撃時：${formatted?.soloText || "効果なし"}`,
+              `所属グループ配置時：${formatted?.groupText || "効果なし"}`,
+              `枠付与：${formatted?.slotText || "効果なし"}`
+            ];
+        console.log("[getSkillEffectLines] 出力行(formatSkillEffectSentences):", lines);
+        return lines;
+      }
+
+      if (typeof formatSkillEffectSentences === "function") {
+        const formatted = formatSkillEffectSentences(data);
+        const lines = Array.isArray(formatted?.lines)
+          ? formatted.lines
+          : [
+              `競り：${formatted?.instantText || "効果なし"}`,
+              `ソロ出撃時：${formatted?.soloText || "効果なし"}`,
+              `所属グループ配置時：${formatted?.groupText || "効果なし"}`,
+              `枠付与：${formatted?.slotText || "効果なし"}`
+            ];
+        console.log("[getSkillEffectLines] 出力行(local formatSkillEffectSentences):", lines);
+        return lines;
+      }
+
+      const fallbackLines = [
+        `競り：${data?.instantDesc || "効果なし"}`,
+        `ソロ出撃時：効果なし`,
+        `所属グループ配置時：効果なし`,
+        `枠付与：${data?.slotAttachDesc || "効果なし"}`
+      ];
+      console.log("[getSkillEffectLines] 出力行(フォールバック):", fallbackLines);
+      return fallbackLines;
+    }
+
 
   function getSkillSummaryText(data) {
     if (typeof window.describeSkillEffects === "function") {

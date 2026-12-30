@@ -1071,52 +1071,56 @@
     }
 
     // [MODIFIED] 山札合計枚数・各カードの出現確率表示と、ソロ/グループ/枠の3ブロック整理を反映した renderSkillsTab
+// [MODIFIED] 効果項目を行、発動タイミング（ソロ・グループ・枠）を列にしたコンパクトなクロス集計表版 renderSkillsTab
     function renderSkillsTab() {
       const skills = (masterData.skills || []).map((s) => ensureSkillEditableShape(s));
 
-      // 有効スキルの山札枚数合計を算出
       const totalDeckCount = skills.reduce((sum, sk) => {
         if (sk.enabled === false) return sum;
         return sum + Math.max(0, Number(sk.deckCount) || 0);
       }, 0);
 
       const renderAttrOptions = (currentVal) => `
-        <option value="none" ${!currentVal ? "selected" : ""}>変更なし</option>
-        <option value="Wild" ${currentVal === "Wild" ? "selected" : ""}>Wild（全属性扱い）</option>
+        <option value="none" ${!currentVal ? "selected" : ""}>-</option>
+        <option value="Wild" ${currentVal === "Wild" ? "selected" : ""}>Wild</option>
         <option value="Cute" ${currentVal === "Cute" ? "selected" : ""}>Cute</option>
         <option value="Cool" ${currentVal === "Cool" ? "selected" : ""}>Cool</option>
         <option value="Passionate" ${currentVal === "Passionate" ? "selected" : ""}>Passionate</option>
         <option value="Party" ${currentVal === "Party" ? "selected" : ""}>Party</option>
       `;
 
-      const renderEffectRowsHtml = (skillId, rows) => rows.map((r) => {
-        if (r.type === "select") {
+      const renderCell = (skillId, cell) => {
+        if (!cell) return `<td style="text-align:center; opacity:0.4;">—</td>`;
+        if (cell.type === "select") {
           return `
-            <div class="field-row">
-              <span class="muted">${r.label}</span>
-              <select onchange="updateSkillEffectParam('${skillId}', '${r.key}', this.value)">
-                ${renderAttrOptions(r.value)}
+            <td style="padding:3px;">
+              <select
+                style="width:100%; padding:3px 4px; font-size:0.85em;"
+                onchange="updateSkillEffectParam('${skillId}', '${cell.key}', this.value)"
+              >
+                ${renderAttrOptions(cell.value)}
               </select>
-            </div>
+            </td>
           `;
         }
         return `
-          <div class="field-row">
-            <span class="muted">${r.label}</span>
+          <td style="padding:3px;">
             <input
               type="number"
-              min="${r.min ?? ""}"
-              max="${r.max ?? ""}"
-              step="${r.step ?? "1"}"
-              placeholder="${r.placeholder ?? ""}"
-              value="${r.value ?? ""}"
-              onchange="updateSkillEffectParam('${skillId}', '${r.key}', this.value)"
+              min="${cell.min ?? ""}"
+              max="${cell.max ?? ""}"
+              step="${cell.step ?? "1"}"
+              placeholder="${cell.placeholder ?? ""}"
+              value="${cell.value ?? ""}"
+              style="width:100%; padding:3px 4px; font-size:0.85em; text-align:right; box-sizing:border-box;"
+              onchange="updateSkillEffectParam('${skillId}', '${cell.key}', this.value)"
             />
-          </div>
+          </td>
         `;
-      }).join("");
+      };
 
-      const countActiveInList = (vals) => vals.filter((v) => v !== "" && v !== null && v !== undefined && v !== "none").length;
+      const countActive = (vals) =>
+        vals.filter((v) => v !== "" && v !== null && v !== undefined && v !== "none").length;
 
       return `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; padding:10px 12px; border-radius:8px; background:rgba(255,255,255,0.04);">
@@ -1125,7 +1129,7 @@
               現在の山札合計枚数：<span class="ok">${totalDeckCount} 枚</span>
             </div>
             <p class="muted" style="margin:4px 0 0;">
-              各カードの山札枚数（deckCount）と出現確率を確認しつつ、共通（競り）およびソロ出撃時・所属グループ配置時・枠付与の効果を設定できます。
+              各カードの山札枚数・出現確率と、ソロ・グループ・枠の効果を横並びで編集できます。
             </p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -1144,36 +1148,48 @@
               : "0.0";
             const desc = describeSkillEffects(sk);
 
-            const soloRows = [
-              { label: "コスト増減", key: "idolSoloCostDelta", value: fx.idolSoloCostDelta ?? "", min: -5, max: 5, step: 1, placeholder: "例: -1 / +1" },
-              { label: "ダイス出目加点", key: "idolSoloDieBonus", value: fx.idolSoloDieBonus ?? "", min: -5, max: 10, step: 1, placeholder: "例: +1" },
-              { label: "ダイス個数保証", key: "idolSoloForceDice", value: fx.idolSoloForceDice ?? "", min: 1, max: 6, step: 1, placeholder: "例: 2" },
-              { label: "ダイス最低値保証", key: "idolSoloMinDie", value: fx.idolSoloMinDie ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
-              { label: "倍率増加", key: "idolSoloMultBonus", value: fx.idolSoloMultBonus ?? "", min: -1, max: 3, step: 0.05, placeholder: "例: 0.1" },
-              { label: "属性変更", key: "idolSoloOverrideAttr", value: fx.idolSoloOverrideAttr ?? "", type: "select" }
+            const matrixRows = [
+              {
+                label: "コスト増減",
+                solo:  { key: "idolSoloCostDelta",  value: fx.idolSoloCostDelta ?? "",  min: -5, max: 5,  step: 1,    placeholder: "-1/+1" },
+                group: { key: "idolGroupCostDelta", value: fx.idolGroupCostDelta ?? "", min: -5, max: 5,  step: 1,    placeholder: "-1/+1" },
+                slot:  { key: "slotCostDelta",      value: fx.slotCostDelta ?? "",      min: -5, max: 5,  step: 1,    placeholder: "-1/+1" }
+              },
+              {
+                label: "出目加点",
+                solo:  { key: "idolSoloDieBonus",   value: fx.idolSoloDieBonus ?? "",   min: -5, max: 10, step: 1,    placeholder: "+1" },
+                group: { key: "idolGroupDieBonus",  value: fx.idolGroupDieBonus ?? "",  min: -5, max: 10, step: 1,    placeholder: "+1" },
+                slot:  { key: "slotDieBonus",       value: fx.slotDieBonus ?? "",       min: -5, max: 10, step: 1,    placeholder: "+1" }
+              },
+              {
+                label: "個数保証",
+                solo:  { key: "idolSoloForceDice",  value: fx.idolSoloForceDice ?? "",  min: 1,  max: 6,  step: 1,    placeholder: "2" },
+                group: { key: "idolGroupMinDice",   value: fx.idolGroupMinDice ?? "",   min: 1,  max: 6,  step: 1,    placeholder: "2" },
+                slot:  { key: "slotForceDice",      value: fx.slotForceDice ?? "",      min: 1,  max: 6,  step: 1,    placeholder: "3" }
+              },
+              {
+                label: "最低出目",
+                solo:  { key: "idolSoloMinDie",     value: fx.idolSoloMinDie ?? "",     min: 1,  max: 6,  step: 1,    placeholder: "3" },
+                group: { key: "idolGroupMinDie",    value: fx.idolGroupMinDie ?? "",    min: 1,  max: 6,  step: 1,    placeholder: "3" },
+                slot:  { key: "slotMinDie",         value: fx.slotMinDie ?? "",         min: 1,  max: 6,  step: 1,    placeholder: "3" }
+              },
+              {
+                label: "倍率増加",
+                solo:  { key: "idolSoloMultBonus",  value: fx.idolSoloMultBonus ?? "",  min: -1, max: 3,  step: 0.05, placeholder: "0.1" },
+                group: { key: "idolGroupMultBonus", value: fx.idolGroupMultBonus ?? "", min: -1, max: 3,  step: 0.05, placeholder: "0.1" },
+                slot:  { key: "slotMultBonus",      value: fx.slotMultBonus ?? "",      min: -1, max: 3,  step: 0.05, placeholder: "0.1" }
+              },
+              {
+                label: "属性変更",
+                solo:  { key: "idolSoloOverrideAttr",  value: fx.idolSoloOverrideAttr ?? "",  type: "select" },
+                group: { key: "idolGroupOverrideAttr", value: fx.idolGroupOverrideAttr ?? "", type: "select" },
+                slot:  { key: "slotOverrideAttr",      value: fx.slotOverrideAttr ?? "",      type: "select" }
+              }
             ];
 
-            const groupRows = [
-              { label: "コスト増減", key: "idolGroupCostDelta", value: fx.idolGroupCostDelta ?? "", min: -5, max: 5, step: 1, placeholder: "例: -1 / +1" },
-              { label: "ダイス出目加点", key: "idolGroupDieBonus", value: fx.idolGroupDieBonus ?? "", min: -5, max: 10, step: 1, placeholder: "例: +1" },
-              { label: "ダイス個数保証", key: "idolGroupMinDice", value: fx.idolGroupMinDice ?? "", min: 1, max: 6, step: 1, placeholder: "例: 2" },
-              { label: "ダイス最低値保証", key: "idolGroupMinDie", value: fx.idolGroupMinDie ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
-              { label: "倍率増加", key: "idolGroupMultBonus", value: fx.idolGroupMultBonus ?? "", min: -1, max: 3, step: 0.05, placeholder: "例: 0.1" },
-              { label: "属性変更", key: "idolGroupOverrideAttr", value: fx.idolGroupOverrideAttr ?? "", type: "select" }
-            ];
-
-            const slotRows = [
-              { label: "コスト増減", key: "slotCostDelta", value: fx.slotCostDelta ?? "", min: -5, max: 5, step: 1, placeholder: "例: -1 / +1" },
-              { label: "ダイス出目加点", key: "slotDieBonus", value: fx.slotDieBonus ?? "", min: -5, max: 10, step: 1, placeholder: "例: +1" },
-              { label: "ダイス個数保証", key: "slotForceDice", value: fx.slotForceDice ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
-              { label: "ダイス最低値保証", key: "slotMinDie", value: fx.slotMinDie ?? "", min: 1, max: 6, step: 1, placeholder: "例: 3" },
-              { label: "倍率増加", key: "slotMultBonus", value: fx.slotMultBonus ?? "", min: -1, max: 3, step: 0.05, placeholder: "例: 0.1" },
-              { label: "属性変更", key: "slotOverrideAttr", value: fx.slotOverrideAttr ?? "", type: "select" }
-            ];
-
-            const soloActiveCount = countActiveInList(soloRows.map((r) => r.value));
-            const groupActiveCount = countActiveInList(groupRows.map((r) => r.value));
-            const slotActiveCount = countActiveInList(slotRows.map((r) => r.value));
+            const soloCount  = countActive(matrixRows.map((r) => r.solo.value));
+            const groupCount = countActive(matrixRows.map((r) => r.group.value));
+            const slotCount  = countActive(matrixRows.map((r) => r.slot.value));
 
             return `
               <div class="edit-card" style="${isEnabled ? "" : "opacity:0.6;"}">
@@ -1184,7 +1200,7 @@
                   </div>
 
                   <div class="field-row">
-                    <span class="muted">カード設定説明</span>
+                    <span class="muted">カード説明</span>
                     <input
                       type="text"
                       placeholder="例: 転換時間を削って無理やり1枠ねじ込む現場の荒技"
@@ -1193,66 +1209,60 @@
                     />
                   </div>
 
-                  <div class="field-row" style="align-items:center; gap:8px;">
-                    <span class="muted">山札枚数 (deckCount)</span>
-                    <div style="display:flex; align-items:center; gap:8px; flex:1;">
+                  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0; font-size:0.88em;">
+                    <label style="display:flex; align-items:center; gap:4px;">
+                      <span class="muted">枚数</span>
                       <input
                         type="number"
                         min="0"
                         max="20"
                         value="${deckCount}"
                         onchange="updateSkillMetaField('${sk.id}', 'deckCount', this.value)"
-                        style="width:76px;"
+                        style="width:56px; padding:3px 4px; text-align:right;"
                       />
-                      <span class="tag" style="white-space:nowrap;">出現率 ${probPct}%</span>
-                    </div>
+                    </label>
+                    <span class="tag" style="white-space:nowrap;">${probPct}%</span>
+                    <label style="display:flex; align-items:center; gap:4px; margin-left:auto;">
+                      <span class="muted">競りダイス</span>
+                      <input
+                        type="number"
+                        min="-5"
+                        max="10"
+                        step="1"
+                        placeholder="0"
+                        value="${fx.instantDiceBonus ?? ""}"
+                        onchange="updateSkillEffectParam('${sk.id}', 'instantDiceBonus', this.value)"
+                        style="width:56px; padding:3px 4px; text-align:right;"
+                      />
+                    </label>
                   </div>
 
-                  <div class="field-row">
-                    <span class="muted">競りダイス補正（共通）</span>
-                    <input
-                      type="number"
-                      min="-5"
-                      max="10"
-                      step="1"
-                      placeholder="例: 1"
-                      value="${fx.instantDiceBonus ?? ""}"
-                      onchange="updateSkillEffectParam('${sk.id}', 'instantDiceBonus', this.value)"
-                    />
-                  </div>
+                  <table style="width:100%; border-collapse:collapse; font-size:0.85em; margin-top:4px; table-layout:fixed;">
+                    <thead>
+                      <tr style="border-bottom:1px solid rgba(255,255,255,0.16); text-align:center;">
+                        <th style="width:26%; padding:4px 2px; text-align:left; font-weight:600;" class="muted">効果</th>
+                        <th style="width:24.6%; padding:4px 2px;">ソロ${soloCount ? ` <span class="ok">(${soloCount})</span>` : ""}</th>
+                        <th style="width:24.6%; padding:4px 2px;">グループ${groupCount ? ` <span class="ok">(${groupCount})</span>` : ""}</th>
+                        <th style="width:24.6%; padding:4px 2px;">枠${slotCount ? ` <span class="ok">(${slotCount})</span>` : ""}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${matrixRows.map((row) => `
+                        <tr style="border-bottom:1px solid rgba(255,255,255,0.06);">
+                          <td style="padding:3px 2px; white-space:nowrap;" class="muted">${row.label}</td>
+                          ${renderCell(sk.id, row.solo)}
+                          ${renderCell(sk.id, row.group)}
+                          ${renderCell(sk.id, row.slot)}
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
 
-                  <details open style="margin-top:8px; border:1px solid rgba(255,255,255,0.12); border-radius:6px; padding:6px 8px;">
-                    <summary style="cursor:pointer; font-weight:600; font-size:0.9em;">
-                      ソロ出撃時 ${soloActiveCount > 0 ? `<span class="ok">(${soloActiveCount}項目設定中)</span>` : `<span class="muted">(未設定)</span>`}
-                    </summary>
-                    <div style="margin-top:6px;">
-                      ${renderEffectRowsHtml(sk.id, soloRows)}
-                    </div>
-                  </details>
-
-                  <details open style="margin-top:8px; border:1px solid rgba(255,255,255,0.12); border-radius:6px; padding:6px 8px;">
-                    <summary style="cursor:pointer; font-weight:600; font-size:0.9em;">
-                      所属グループ配置時 ${groupActiveCount > 0 ? `<span class="ok">(${groupActiveCount}項目設定中)</span>` : `<span class="muted">(未設定)</span>`}
-                    </summary>
-                    <div style="margin-top:6px;">
-                      ${renderEffectRowsHtml(sk.id, groupRows)}
-                    </div>
-                  </details>
-
-                  <details open style="margin-top:8px; border:1px solid rgba(255,255,255,0.12); border-radius:6px; padding:6px 8px;">
-                    <summary style="cursor:pointer; font-weight:600; font-size:0.9em;">
-                      枠付与 ${slotActiveCount > 0 ? `<span class="ok">(${slotActiveCount}項目設定中)</span>` : `<span class="muted">(未設定)</span>`}
-                    </summary>
-                    <div style="margin-top:6px;">
-                      ${renderEffectRowsHtml(sk.id, slotRows)}
-                    </div>
-                  </details>
-
-                  <div class="skill-preview-box" style="margin-top:8px; padding:8px; border-radius:6px; background:rgba(0,0,0,0.04); font-size:0.85em; line-height:1.5;">
+                  <div class="skill-preview-box" style="margin-top:8px; padding:6px 8px; border-radius:6px; background:rgba(0,0,0,0.04); font-size:0.82em; line-height:1.45;">
                     <div><strong>競り：</strong>${desc.instantText}</div>
-                    <div><strong>推し（ソロ）：</strong>${desc.soloText}</div>
-                    <div><strong>推し（グループ）：</strong>${desc.groupText}</div>
-                    <div><strong>枠付与：</strong>${desc.slotText}</div>
+                    <div><strong>ソロ：</strong>${desc.soloText}</div>
+                    <div><strong>グループ：</strong>${desc.groupText}</div>
+                    <div><strong>枠：</strong>${desc.slotText}</div>
                   </div>
                 </div>
               </div>
@@ -1261,6 +1271,7 @@
         </div>
       `;
     }
+
 
 
 
