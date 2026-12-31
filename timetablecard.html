@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.43 MASTER SYNC</span>
+      <span class="brand-badge">v4.44 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -2426,7 +2426,7 @@ function getUsedCost(p) {
     }
 
 
-    // [MODIFIED] 最低出目（minDie）を反映し、ダイス前フェーズ／ダイス回転開始を制御する revealCurrentSlotAndStartDice
+    // [MODIFIED] ダイス回転開始（minDie 反映・事前カットイン後の直前呼び出しに対応）
     function revealCurrentSlotAndStartDice(options = {}) {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || rev.penaltyStage !== "none" || rev.awaitingNextRound) return;
@@ -2443,24 +2443,6 @@ function getUsedCost(p) {
       const diceCount = Math.max(1, Number(currentSlot.diceCount) || 1);
       const slotKey = `p5_active_slot_${rev.slotRound}_${currentP.id}`;
 
-      // 事前発動（属性変更・個数保証・最低出目）を先に提示するフェーズを挟む場合
-      if (!options.skipPrePhase && rev.dicePhase === "before") {
-        rev.isSpinning = false;
-        console.log("[revealCurrentSlotAndStartDice] ダイス前フェーズ待機:", {
-          player: currentP?.name,
-          slotNo: currentSlot.slotNo,
-          attr: currentSlot.attr,
-          diceCount,
-          minDie
-        });
-        if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
-          window.setTimeout(() => {
-            LivehouseCardUI.setFaceDownByKey(slotKey, false, { animate: true });
-          }, 120);
-        }
-        return;
-      }
-
       rev.dicePhase = "spinning";
       rev.isSpinning = true;
       rev.spinFaces = Array.from({ length: diceCount }, () => rollDie(minDie));
@@ -2470,7 +2452,8 @@ function getUsedCost(p) {
         slotNo: currentSlot.slotNo,
         diceCount,
         minDie,
-        spinFaces: rev.spinFaces
+        spinFaces: rev.spinFaces,
+        skipPrePhase: Boolean(options.skipPrePhase)
       });
 
       window.setTimeout(() => {
@@ -2484,25 +2467,169 @@ function getUsedCost(p) {
     }
 
 
-    // [NEW] 案内画面から現在の枠（rev.slotRound）の発表を開始する
-    function startNextLiveSlotRound() {
+    // [NEW] ダイス前スキル（属性変更・ダイス個数保証・最低出目保証）に該当するか判定
+    function isPreDiceSkill(skill) {
+      const fx = skill?.effects || {};
+      const hasPreEffect = Boolean(
+        fx.slotOverrideAttr ||
+        fx.idolSoloOverrideAttr ||
+        fx.idolGroupOverrideAttr ||
+        fx.slotForceDice ||
+        fx.idolSoloForceDice ||
+        fx.idolGroupMinDice ||
+        fx.slotMinDie ||
+        fx.idolSoloMinDie ||
+        fx.idolGroupMinDie
+      );
+      if (hasPreEffect) return true;
+      if (["sk_2", "sk_4"].includes(skill?.id)) return true;
+      return false;
+    }
+
+    // [NEW] ダイス後スキル（スキルPt・倍率増加）に該当するか判定
+    function isPostDiceSkill(skill) {
+      const fx = skill?.effects || {};
+      const hasPostEffect = Boolean(
+        fx.slotDieBonus ||
+        fx.idolSoloDieBonus ||
+        fx.idolGroupDieBonus ||
+        fx.idolGroupBonus ||
+        fx.slotFixedBonus ||
+        fx.idolSoloFixedBonus ||
+        fx.slotMultBonus ||
+        fx.idolSoloMultBonus ||
+        fx.idolGroupMultBonus ||
+        fx.slotLateExtraMult ||
+        fx.idolGroupLastSlotMult
+      );
+      if (hasPostEffect) return true;
+      if (["sk_1", "sk_3"].includes(skill?.id)) return true;
+      return false;
+    }
+
+    // [NEW] 枠に紐づく候補スキル（枠付与・ソロ/グループ推し）を抽出し、ダイス前カットインを順再生する
+    async function playPreDiceSkillCutinsForSlot(player, slot, slotDetail, slotRound) {
+      if (!player || !slot || !slotDetail) return;
+
+      const oshiEntry = slot?.type === "solo"
+        ? slot.oshiRef
+        : slot?.type === "group"
+          ? player.oshis?.find((o) => String(o.idol?.groupId) === String(slot.group?.id))
+          : null;
+
+      const candidates = [
+        slot?.attachedSkill ? { skill: slot.attachedSkill, mode: "slot" } : null,
+        oshiEntry?.attachedSkill ? { skill: oshiEntry.attachedSkill, mode: "idol" } : null
+      ].filter((item) => item && isPreDiceSkill(item.skill));
+
+      console.log("[playPreDiceSkillCutinsForSlot] 対象スキル件数:", {
+        player: player.name,
+        slotRound: slotRound + 1,
+        count: candidates.length
+      });
+
+      if (candidates.length === 0) return;
+
+      const formattedAll = typeof formatSkillEffectSentences === "function"
+        ? formatSkillEffectSentences(candidates[0].skill)
+        : null;
+      const attrLabel = (typeof ATTR_LABEL !== "undefined" && ATTR_LABEL[slotDetail.attr]) || slotDetail.attr;
+      const minDie = Math.min(6, Math.max(1, Number(slotDetail.minDie) || 1));
+      const diceCount = Math.max(1, Number(slotDetail.diceCount) || 1);
+
+      for (const item of candidates) {
+        const fx = item.skill?.effects || {};
+        const fmt = typeof formatSkillEffectSentences === "function"
+          ? formatSkillEffectSentences(item.skill)
+          : null;
+
+        // 1) 属性変更効果がある場合は先にカットイン
+        const hasAttrOverride = Boolean(
+          fx.slotOverrideAttr ||
+          fx.idolSoloOverrideAttr ||
+          fx.idolGroupOverrideAttr
+        );
+        if (hasAttrOverride) {
+          const attrText = `属性を「${attrLabel}」へ変更（ダイスを振る前）`;
+          console.log("[playPreDiceSkillCutinsForSlot] 属性変更カットイン:", attrText);
+          await playSkillCutin({
+            bannerText: "属性変更発動！",
+            skill: item.skill,
+            effectText: attrText,
+            stateKey: `p5_pre_attr_${player.id}_${slotRound}_${item.skill.instanceId || item.skill.id || item.mode}`
+          });
+        }
+
+        // 2) ダイス効果（個数保証・最低出目保証）がある場合は続いてカットイン
+        const diceEffects = [];
+        if (fx.slotForceDice || fx.idolSoloForceDice || fx.idolGroupMinDice) {
+          diceEffects.push(`ダイス${diceCount}個を保証`);
+        }
+        if (fx.slotMinDie || fx.idolSoloMinDie || fx.idolGroupMinDie || ["sk_2", "sk_4"].includes(item.skill?.id)) {
+          diceEffects.push(`出目${minDie}〜6で抽選`);
+        }
+
+        if (diceEffects.length > 0) {
+          const diceText = `${diceEffects.join(" / ")}（ダイスを振る前）`;
+          console.log("[playPreDiceSkillCutinsForSlot] ダイス保証カットイン:", diceText);
+          await playSkillCutin({
+            bannerText: "ダイス効果発動！",
+            skill: item.skill,
+            effectText: diceText || fmt?.slotText || fmt?.idolText || item.skill.name,
+            stateKey: `p5_pre_dice_${player.id}_${slotRound}_${item.skill.instanceId || item.skill.id || item.mode}`
+          });
+        }
+      }
+    }
+
+
+    // [MODIFIED] 枠オープン → ダイス前カットイン（属性変更 → ダイス個数・最低出目） → ダイス回転開始へ進める
+    async function startNextLiveSlotRound() {
       const rev = state?.liveReveal;
-      if (!rev || rev.finishedAll) return;
+      if (!rev || rev.finishedAll || rev.cutinPlaying) return;
 
       rev.awaitingNextRound = false;
       rev.playerIdx = 0;
       const firstP = state.players[0];
       const firstSlot = firstP?.result?.slotDetails?.[rev.slotRound];
-      rev.isSpinning = Boolean(firstSlot);
-      rev.spinFaces = Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie());
+      const firstTimetableSlot = firstP?.timetable?.[rev.slotRound];
+      const firstMinDie = Math.min(6, Math.max(1, Number(firstSlot?.minDie) || 1));
+
+      rev.isSpinning = false;
+      rev.dicePhase = firstSlot ? "before" : "done";
+      rev.spinFaces = Array.from({ length: firstSlot?.diceCount || 1 }, () => rollDie(firstMinDie));
+
+      console.log("[startNextLiveSlotRound] 第" + (rev.slotRound + 1) + "枠開始:", {
+        player: firstP?.name,
+        hasSlot: Boolean(firstSlot),
+        firstMinDie,
+        diceCount: firstSlot?.diceCount || 1
+      });
 
       addLog(`第${rev.slotRound + 1}枠のライブ発表を開始します！`);
       render();
+
       if (firstSlot) {
-        revealCurrentSlotAndStartDice();
+        const slotKey = `p5_active_slot_${rev.slotRound}_${firstP.id}`;
+        if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
+          LivehouseCardUI.setFaceDownByKey(slotKey, false, { animate: true });
+        }
+        await waitCutinMs(220);
+
+        rev.cutinPlaying = true;
+        try {
+          await playPreDiceSkillCutinsForSlot(firstP, firstTimetableSlot, firstSlot, rev.slotRound);
+        } finally {
+          rev.cutinPlaying = false;
+        }
+
+        revealCurrentSlotAndStartDice({ skipPrePhase: true });
+        render();
       }
-      if (rev.autoMode) scheduleAutoAdvance();
+
+      if (rev.autoMode && !rev.finishedAll) scheduleAutoAdvance();
     }
+
     // [MODIFIED] ライブ枠ダイスおよびペナルティダイスの回転更新
     function startDiceSpinTicker() {
       stopDiceSpinTicker();
@@ -2671,7 +2798,7 @@ function getUsedCost(p) {
       return false;
     }
 
-    // [MODIFIED] ダイス停止後の枠確定・事後スキルカットイン・トレンド判定を行う stopCurrentSlotDice
+    // [MODIFIED] ダイス停止後の枠確定・事後スキルカットイン（スキルPt/倍率）・トレンド判定を行う stopCurrentSlotDice
     async function stopCurrentSlotDice() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || !rev.isSpinning || rev.cutinPlaying) return;
@@ -2715,7 +2842,7 @@ function getUsedCost(p) {
       render();
 
       try {
-        // 1) ダイス後に反映されるポイント・倍率系スキルのカットイン
+        // 1) ダイス後に発動するスキル（スキルPt・倍率増加）のみカットイン表示
         const oshiEntry = slot?.type === "solo"
           ? slot.oshiRef
           : slot?.type === "group"
@@ -2724,20 +2851,28 @@ function getUsedCost(p) {
         const candidateSkills = [
           slot?.attachedSkill ? { skill: slot.attachedSkill, mode: "slot" } : null,
           oshiEntry?.attachedSkill ? { skill: oshiEntry.attachedSkill, mode: "idol" } : null
-        ].filter((item) => item && typeof isSlotPointRelevantSkill === "function" && isSlotPointRelevantSkill(item.skill));
+        ].filter((item) => item && isPostDiceSkill(item.skill));
 
         console.log("[stopCurrentSlotDice] 事後対象スキル件数:", candidateSkills.length);
 
         for (const item of candidateSkills) {
+          const fx = item.skill?.effects || {};
           const desc = typeof getSkillDescriptions === "function" ? getSkillDescriptions(item.skill) : null;
-          const effectText = item.mode === "slot"
-            ? (desc?.slotText || item.skill.name)
-            : (desc?.idolText || item.skill.name);
+          const postParts = [];
+          const sPts = Number(fx.slotDieBonus || fx.idolSoloDieBonus || fx.idolGroupDieBonus || fx.idolGroupBonus || fx.slotFixedBonus || fx.idolSoloFixedBonus || 0);
+          const mBonus = Number(fx.slotMultBonus || fx.idolSoloMultBonus || fx.idolGroupMultBonus || fx.slotLateExtraMult || fx.idolGroupLastSlotMult || 0);
+          if (sPts !== 0) postParts.push(`スキルPt ${sPts > 0 ? `+${sPts}` : sPts}pt加算`);
+          if (mBonus !== 0) postParts.push(`倍率 ${mBonus > 0 ? `+${mBonus}` : mBonus}加算`);
+
+          const effectText = postParts.length > 0
+            ? postParts.join(" / ")
+            : (item.mode === "slot" ? (desc?.slotText || item.skill.name) : (desc?.idolText || item.skill.name));
+
           await playSkillCutin({
             bannerText: "スキル効果発動！",
             skill: item.skill,
             effectText,
-            stateKey: `p5_cutin_${p.id}_${rev.slotRound}_${item.skill.instanceId || item.skill.id || item.mode}`
+            stateKey: `p5_post_cutin_${p.id}_${rev.slotRound}_${item.skill.instanceId || item.skill.id || item.mode}`
           });
         }
 
@@ -2792,7 +2927,6 @@ function getUsedCost(p) {
         }
       }
     }
-
 
 
 
@@ -3020,13 +3154,13 @@ function getUsedCost(p) {
       return total;
     }
 
-    // [MODIFIED] 次の手番・次ラウンド進行時に minDie と dicePhase を連携させる advanceLiveRevealStep
+    // [MODIFIED] 次プレイヤー・次枠へ進む際も事前カットイン（属性変更 → ダイス個数・最低出目）を挟む advanceLiveRevealStep
     async function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || rev.cutinPlaying) return;
 
       if (rev.awaitingNextRound) {
-        startNextLiveSlotRound();
+        await startNextLiveSlotRound();
         return;
       }
 
@@ -3065,7 +3199,9 @@ function getUsedCost(p) {
         rev.playerIdx += 1;
         const nextP = state.players[rev.playerIdx];
         const nextSlot = nextP.result.slotDetails[rev.slotRound];
+        const nextTimetableSlot = nextP.timetable?.[rev.slotRound];
         const nextMinDie = Math.min(6, Math.max(1, Number(nextSlot?.minDie) || 1));
+
         rev.dicePhase = nextSlot ? "before" : "done";
         rev.isSpinning = false;
         rev.spinFaces = Array.from({ length: nextSlot?.diceCount || 1 }, () => rollDie(nextMinDie));
@@ -3078,10 +3214,26 @@ function getUsedCost(p) {
         });
 
         render();
+
         if (nextSlot) {
-          revealCurrentSlotAndStartDice();
+          const slotKey = `p5_active_slot_${rev.slotRound}_${nextP.id}`;
+          if (typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.setFaceDownByKey === "function") {
+            LivehouseCardUI.setFaceDownByKey(slotKey, false, { animate: true });
+          }
+          await waitCutinMs(220);
+
+          rev.cutinPlaying = true;
+          try {
+            await playPreDiceSkillCutinsForSlot(nextP, nextTimetableSlot, nextSlot, rev.slotRound);
+          } finally {
+            rev.cutinPlaying = false;
+          }
+
+          revealCurrentSlotAndStartDice({ skipPrePhase: true });
+          render();
         }
-        if (rev.autoMode) scheduleAutoAdvance();
+
+        if (rev.autoMode && !rev.finishedAll) scheduleAutoAdvance();
         return;
       }
 
@@ -5165,96 +5317,6 @@ function getUsedCost(p) {
       content.innerHTML = "";
       await waitCutinMs(200);
     }
-
-    // [MODIFIED] スキルカード発動演出（表面で LivehouseCardUI.renderCard(size: "md") を利用可能）
-    async function playSkillCutin({
-      bannerText = "スキルカード発動！",
-      skill = {},
-      effectText = "",
-      cardHtml = "",
-      stateKey = ""
-    }) {
-      const { backdrop, content } = ensureCutinLayer();
-      const skillName = escapeHtml(skill.name || "スキルカード");
-      const skillDesc = escapeHtml(
-        skill.flavorDesc ||
-          (typeof getSkillDescriptions === "function"
-            ? getSkillDescriptions(skill)?.slotText || getSkillDescriptions(skill)?.idolText || ""
-            : "")
-      );
-
-      const canUseCardUi =
-        typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
-      const resolvedStateKey =
-        stateKey || `cutin_skill_${skill.instanceId || skill.id || "sk"}_${Date.now()}`;
-
-      const renderedCardHtml = cardHtml
-        ? cardHtml
-        : canUseCardUi
-          ? LivehouseCardUI.renderCard({
-              cardType: "skill",
-              data: skill,
-              size: "md",
-              stateKey: resolvedStateKey,
-              isFaceDown: false
-            })
-          : "";
-
-      const frontInner = renderedCardHtml
-        ? `<div class="lh-cutin-card-ui-wrap">${renderedCardHtml}</div>`
-        : `
-          <div class="lh-cutin-card-front-fallback">
-            <div class="lh-cutin-card-badge">SKILL</div>
-            <div class="lh-cutin-card-title">${skillName}</div>
-            <div class="lh-cutin-card-desc">${skillDesc}</div>
-          </div>
-        `;
-
-      content.innerHTML = `
-        <div class="lh-skill-cutin">
-          <div class="lh-skill-banner">${escapeHtml(bannerText)}</div>
-          <div class="lh-cutin-card-scene">
-            <div id="lhSkillCard3d" class="lh-cutin-card-3d">
-              <div class="lh-cutin-card-face lh-cutin-card-back">SKILL CARD</div>
-              <div class="lh-cutin-card-face lh-cutin-card-front">
-                ${frontInner}
-                <span id="lhSkillUsedBadge" class="lh-badge-used">使用した</span>
-              </div>
-            </div>
-          </div>
-          <div id="lhSkillEffectStatus" class="lh-effect-status">カードを確認中...</div>
-        </div>
-      `;
-
-      backdrop.classList.add("is-open");
-
-      // 1. 裏向きのまま少し表示
-      await waitCutinMs(650);
-
-      // 2. 表向きへ反転
-      const card3d = document.getElementById("lhSkillCard3d");
-      const statusEl = document.getElementById("lhSkillEffectStatus");
-      const usedBadge = document.getElementById("lhSkillUsedBadge");
-      if (card3d) card3d.classList.add("is-flipped");
-      if (statusEl) statusEl.textContent = "カードオープン！";
-      await waitCutinMs(550);
-
-      // 3. 「使用した」表示
-      if (usedBadge) usedBadge.classList.add("is-visible");
-      if (statusEl) statusEl.textContent = `「${skillName}」を使用しました！`;
-      await waitCutinMs(600);
-
-      // 4. 効果発動
-      if (statusEl) {
-        statusEl.textContent = effectText ? `⚡ 効果発動：${effectText}` : "⚡ 効果発動！";
-      }
-      await waitCutinMs(1200);
-
-      backdrop.classList.remove("is-open");
-      content.innerHTML = "";
-      await waitCutinMs(200);
-    }
-
 
 
     window.addEventListener("beforeunload", (event) => {
