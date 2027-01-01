@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.44 MASTER SYNC</span>
+      <span class="brand-badge">v4.45 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -872,7 +872,155 @@
     // =========================================================================
     // ゲーム初期化
     // =========================================================================
-    
+    // [NEW] 客層属性割合（Step 1）
+    const AUDIENCE_ATTRS = ["Cute", "Cool", "Passionate", "Party"];
+
+    const AUDIENCE_PATTERN_BANK = {
+      // tr_1（グラデーション・並び順/つながり重視）：空気のムラが少なく、流れで聴かせる現場感
+      tr_1: [
+        {
+          hint: "フロアの空気はフラットで穏やか。どの色から火がついても受け止める構え。",
+          patterns: [
+            { Cute: 25, Cool: 25, Passionate: 25, Party: 25 },
+            { Cute: 28, Cool: 24, Passionate: 24, Party: 24 },
+            { Cute: 24, Cool: 28, Passionate: 23, Party: 25 }
+          ]
+        },
+        {
+          hint: "甘さとクールさの気配が半々。美しいグラデーションが映えそうな客席。",
+          patterns: [
+            { Cute: 32, Cool: 30, Passionate: 20, Party: 18 },
+            { Cute: 30, Cool: 28, Passionate: 22, Party: 20 }
+          ]
+        }
+      ],
+
+      // tr_2（寒暖差フェス）：熱気とクールダウンのギャップが漂う現場感
+      tr_2: [
+        {
+          hint: "客席の半分近くが甘い視線。冷え込みそうな空気をCuteの熱で溶かせるか。",
+          patterns: [
+            { Cute: 45, Cool: 25, Passionate: 15, Party: 15 },
+            { Cute: 40, Cool: 25, Passionate: 20, Party: 15 }
+          ]
+        },
+        {
+          hint: "奥のフロアからじわりと熱い視線。Passionateの火照りが一気に広がりそうな気配。",
+          patterns: [
+            { Cute: 15, Cool: 20, Passionate: 45, Party: 20 },
+            { Cute: 20, Cool: 20, Passionate: 40, Party: 20 }
+          ]
+        },
+        {
+          hint: "肌寒さと熱気がほどよく交錯。極端な偏りはなく、現場の呼吸次第で化けそう。",
+          patterns: [
+            { Cute: 30, Cool: 25, Passionate: 25, Party: 20 },
+            { Cute: 25, Cool: 30, Passionate: 20, Party: 25 }
+          ]
+        }
+      ],
+
+      // tr_3（大運動会）：応援団・掛け声・一体感のざわめき
+      tr_3: [
+        {
+          hint: "開演前からタオルと掛け声の気配が濃い。Partyのノリが会場をさらう予感。",
+          patterns: [
+            { Cute: 15, Cool: 15, Passionate: 20, Party: 50 },
+            { Cute: 20, Cool: 15, Passionate: 20, Party: 45 }
+          ]
+        },
+        {
+          hint: "静かに闘志を燃やすCool応援団が厚め。スマートな一撃が刺さりそうな空気。",
+          patterns: [
+            { Cute: 15, Cool: 50, Passionate: 15, Party: 20 },
+            { Cute: 20, Cool: 45, Passionate: 15, Party: 20 }
+          ]
+        },
+        {
+          hint: "あちこちから声援が飛び交う混戦模様。一極集中よりも多彩な一手が見せ場になりそう。",
+          patterns: [
+            { Cute: 25, Cool: 25, Passionate: 25, Party: 25 },
+            { Cute: 30, Cool: 25, Passionate: 25, Party: 20 }
+          ]
+        }
+      ],
+
+      // フォールバック
+      default: [
+        {
+          hint: "客席の熱量は均等に分散。まずは現場の空気を確かめながら一手目を打ちたいところ。",
+          patterns: [
+            { Cute: 25, Cool: 25, Passionate: 25, Party: 25 },
+            { Cute: 28, Cool: 26, Passionate: 24, Party: 22 }
+          ]
+        }
+      ]
+    };
+
+
+    function rollAudienceState(trendId, enabled, maxBonusPt = 4) {
+      if (!enabled) return null;
+      const bank = AUDIENCE_PATTERN_BANK[trendId] || AUDIENCE_PATTERN_BANK.default;
+      const chosenGroup = bank[Math.floor(Math.random() * bank.length)];
+      const ratios = { ...chosenGroup.patterns[Math.floor(Math.random() * chosenGroup.patterns.length)] };
+      const topAttr = AUDIENCE_ATTRS.reduce((best, attr) =>
+        (ratios[attr] ?? 0) > (ratios[best] ?? 0) ? attr : best
+      , AUDIENCE_ATTRS[0]);
+
+      return {
+        enabled: true,
+        maxBonusPt: Number(maxBonusPt) > 0 ? Number(maxBonusPt) : 4,
+        hint: chosenGroup.hint,
+        ratios,
+        topAttr
+      };
+    }
+
+    function calcAudienceBonus(audience, effectiveAttr) {
+      if (!audience || !audience.enabled || !audience.ratios || !effectiveAttr) {
+        return { pt: 0, ratio: 0, isWild: false, attr: effectiveAttr || "" };
+      }
+      const isWild = effectiveAttr === "Wild";
+      const appliedAttr = isWild ? audience.topAttr : effectiveAttr;
+      const ratio = Number(audience.ratios[appliedAttr] ?? 0);
+      const maxBonusPt = Number(audience.maxBonusPt) > 0 ? Number(audience.maxBonusPt) : 4;
+      const pt = Math.round((ratio / 100) * maxBonusPt * 10) / 10;
+      return { pt, ratio, isWild, attr: appliedAttr };
+    }
+
+    function renderAudienceResultCardHtml(audience) {
+      if (!audience || !audience.enabled || !audience.ratios) return "";
+      const attrColorMap = {
+        Cute: "background:#ff7eb6;color:#1b1118;",
+        Cool: "background:#5cc8ff;color:#0b1924;",
+        Passionate: "background:#ff6b4a;color:#1e0e0a;",
+        Party: "background:#ffd166;color:#221a05;"
+      };
+      const segmentsHtml = AUDIENCE_ATTRS.map((attr) => {
+        const ratio = Number(audience.ratios[attr] ?? 0);
+        if (ratio <= 0) return "";
+        const label = ratio >= 12 ? `${(typeof ATTR_LABEL !== "undefined" && ATTR_LABEL[attr]) || attr} ${ratio}%` : `${ratio}%`;
+        return `<div style="width:${ratio}%;${attrColorMap[attr]}display:flex;align-items:center;justify-content:center;font-size:0.78rem;font-weight:700;white-space:nowrap;overflow:hidden;">${label}</div>`;
+      }).join("");
+      const topLabel = (typeof ATTR_LABEL !== "undefined" && ATTR_LABEL[audience.topAttr]) || audience.topAttr;
+      const topRatio = Number(audience.ratios[audience.topAttr] ?? 0);
+
+      return `
+        <div class="item-card" style="padding:14px; margin-bottom:14px; border-color:var(--accent);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <strong>👥 客層属性割合（答え合わせ）</strong>
+            <span class="tag">事前予想：${audience.hint}</span>
+          </div>
+          <div style="display:flex; width:100%; height:28px; border-radius:999px; overflow:hidden; margin-bottom:8px;">
+            ${segmentsHtml}
+          </div>
+          <div class="muted" style="font-size:0.85rem;">
+            実際の最多属性は <strong>${topLabel}（${topRatio}%）</strong> ／ 最大ボーナス設定：<strong>+${audience.maxBonusPt}pt</strong>
+          </div>
+        </div>
+      `;
+    }
+
     // [MODIFIED] ハコ設定（初期配布・競り回数）と deckCount 山札式スキル配布を組み込んだ startGameFromSetup
     function startGameFromSetup() {
       const playerCount = setupConfig.playerCount;
@@ -959,6 +1107,11 @@
         });
       }
 
+            // [MODIFIED] setupConfig に audienceEnabled / audienceMaxBonusPt が未設定でも動くようデフォルト値を指定
+      const audienceEnabled = setupConfig.audienceEnabled !== undefined ? Boolean(setupConfig.audienceEnabled) : true;
+      const audienceMaxBonusPt = Number(setupConfig.audienceMaxBonusPt) > 0 ? Number(setupConfig.audienceMaxBonusPt) : 4;
+      const audience = rollAudienceState(trend.id, audienceEnabled, audienceMaxBonusPt);
+
       state = {
         phase: 1,
         isSoloMode,
@@ -968,18 +1121,15 @@
         loserRemainingPool: [],
         trend,
         venue: commonVenue,
+        audience, // [NEW] 客層データ
         players,
-        idolDeck,
-        groupDeck,
-        skillDeck,
-        auctionPool: [],
-        auctionPicks: {},
-        auctionIndex: 0,
-        totalAuctionRounds,
+        // ...（以下そのまま）
         logs: [
-          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${maxSlots}枠・予算${commonVenue.budget}・初期配布${initGroupCount}枚・競り${totalAuctionRounds}回・満足度上限なし）」`
+          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${maxSlots}枠・予算${commonVenue.budget}・初期配布${initGroupCount}枚・競り${totalAuctionRounds}回・満足度上限なし）」` +
+          (audience ? ` ／ 👥 客層予想：${audience.hint}` : "")
         ]
       };
+
 
       if (totalAuctionRounds > 0) {
         prepareAuctionPool();
@@ -3643,12 +3793,15 @@ function getUsedCost(p) {
           else if (uniqueReal.size >= 3) rawTrendBonus = 3;
         }
 
-        // 3. 枠スコア計算: (ダイス値 + 固定Pt + 推しPt + トレンドPt + スキルPt) × 倍率
+        // 3. 枠スコア計算: (ダイス値 + 固定Pt + 推しPt + トレンドPt + スキルPt + 客層Pt) × 倍率
         let exactSlotSum = 0;
         let rawPoints = 0;
         const slotDetails = draftSlots.map((d, idx) => {
           const trendPts = slotTrendPtsList[idx] || 0;
-          const sumBeforeMult = d.diceValue + d.fixedPts + d.oshiPts + trendPts + d.skillPts;
+          const audBonus = calcAudienceBonus(state.audience, d.attr);
+          const audiencePts = audBonus.pt;
+
+          const sumBeforeMult = d.diceValue + d.fixedPts + d.oshiPts + trendPts + d.skillPts + audiencePts;
           const exactSlotScore = sumBeforeMult * d.slotMultiplier;
           const slotScore = Number(exactSlotScore.toFixed(1));
 
@@ -3667,6 +3820,9 @@ function getUsedCost(p) {
             trendPts,
             skillPts: d.skillPts,
             skillDieBonus: d.skillDieBonus,
+            audiencePts,
+            audienceRatio: audBonus.ratio,
+            audienceIsWild: audBonus.isWild,
             multiplier: d.slotMultiplier
           };
 
@@ -3687,15 +3843,20 @@ function getUsedCost(p) {
           exactSlotSum += exactSlotScore;
           rawPoints += slotScore;
 
+          
           return {
             ...d,
             trendPts,
-            addBonus: Number((d.fixedPts + d.oshiPts + d.skillPts).toFixed(1)),
+            audiencePts,
+            audienceRatio: audBonus.ratio,
+            audienceIsWild: audBonus.isWild,
+            addBonus: Number((d.fixedPts + d.oshiPts + d.skillPts + audiencePts).toFixed(1)),
             exactSlotScore,
             slotScore,
             breakdown
           };
         });
+
 
         const trendBonus = Number((rawTrendBonus * trendMultiplier).toFixed(1));
         const exactGrossScore = exactSlotSum;
@@ -4899,6 +5060,8 @@ function getUsedCost(p) {
               <button class="primary" onclick="startGameFromSetup()">もう一度遊ぶ</button>
             </div>
           </div>
+          ${renderAudienceResultCardHtml(state.audience)}
+
           <div style="display:grid; gap:14px;">
             ${sorted.map((p, rank) => {
               const r = p.result;
@@ -5043,6 +5206,14 @@ function getUsedCost(p) {
         : Number.isFinite(Number(bd.skillPts))
           ? Number(bd.skillPts)
           : Number(((Number(bd.skillFixed) || 0) + (Number(bd.skillDieBonus) || 0)).toFixed(1));
+      // 客層Pt
+      const audiencePts = Number.isFinite(Number(slotDetail.audiencePts))
+        ? Number(slotDetail.audiencePts)
+        : Number.isFinite(Number(bd.audiencePts))
+          ? Number(bd.audiencePts)
+          : 0;
+      const audienceRatio = Number(slotDetail.audienceRatio ?? bd.audienceRatio ?? 0);
+      const audienceIsWild = Boolean(slotDetail.audienceIsWild ?? bd.audienceIsWild);
 
       // 倍率
       const multiplier = Number(slotDetail.slotMultiplier ?? bd.multiplier) > 0
@@ -5084,6 +5255,13 @@ function getUsedCost(p) {
       if (skillPts > 0) {
         parts.push(
           `<span class="tag lh-skill-pt-badge ${glowClass}" style="color:#c084fc; border-color:rgba(192,132,252,0.5);">スキル +${skillPts}pt</span>`
+        );
+      }
+
+      if (audiencePts > 0) {
+        const audSuffix = audienceIsWild ? "最多属性" : `${audienceRatio}%`;
+        parts.push(
+          `<span class="tag" style="color:#ffd166; border-color:rgba(255,209,102,0.5);">客層 +${audiencePts}pt（${audSuffix}）</span>`
         );
       }
 
