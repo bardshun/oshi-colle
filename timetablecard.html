@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.45 MASTER SYNC</span>
+      <span class="brand-badge">v4.46 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1123,7 +1123,13 @@
         venue: commonVenue,
         audience, // [NEW] 客層データ
         players,
-        // ...（以下そのまま）
+        idolDeck,
+        groupDeck,
+        skillDeck,
+        auctionPool: [],
+        auctionPicks: {},
+        auctionIndex: 0,
+        totalAuctionRounds,
         logs: [
           `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${maxSlots}枠・予算${commonVenue.budget}・初期配布${initGroupCount}枚・競り${totalAuctionRounds}回・満足度上限なし）」` +
           (audience ? ` ／ 👥 客層予想：${audience.hint}` : "")
