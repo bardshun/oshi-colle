@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.46 MASTER SYNC</span>
+      <span class="brand-badge">v4.47 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -771,29 +771,25 @@
       return copy;
     }
 
-    // [NEW] 最小出目（minFace〜6）を指定してダイスを振るヘルパー（既存 rollDie を置き換える場合はこちら）
-    function rollDie(minFace = 1) {
+    // [MODIFIED] 最小出目（minFace）〜最大出目（maxFace）を指定してダイスを振るヘルパー
+    function rollDie(minFace = 1, maxFace = 6) {
       const min = Math.min(6, Math.max(1, Math.floor(Number(minFace) || 1)));
-      const rolled = Math.floor(Math.random() * (6 - min + 1)) + min;
-      console.log("[rollDie] minFace:", min, "rolled:", rolled);
+      const rawMax = (maxFace === undefined || maxFace === null) ? 6 : Math.floor(Number(maxFace));
+      const clampedMax = Math.min(6, Math.max(1, Number.isFinite(rawMax) ? rawMax : 6));
+      const max = Math.max(min, clampedMax);
+      const rolled = Math.floor(Math.random() * (max - min + 1)) + min;
+      console.log("[rollDie] minFace:", min, "maxFace:", max, "rolled:", rolled);
       return rolled;
     }
 
-
-    function getDiceCountByDistance(groupSize, venueSize) {
-      if (!groupSize || !venueSize) return 2;
-      const diff = Math.abs(SIZE_ORDER[groupSize] - SIZE_ORDER[venueSize]);
-      if (diff === 0) return 3;
-      if (diff === 1) return 2;
-      return 1;
-    }
-
-    // [NEW] 最小出目 minFace〜6 で diceCount 個振ったときの最大値期待値
-    function getExpectedMaxDie(diceCount, minFace = 1) {
+    function getExpectedMaxDie(diceCount, minFace = 1, maxFace = 6) {
       const min = Math.min(6, Math.max(1, Math.floor(Number(minFace) || 1)));
+      const rawMax = (maxFace === undefined || maxFace === null) ? 6 : Math.floor(Number(maxFace));
+      const clampedMax = Math.min(6, Math.max(1, Number.isFinite(rawMax) ? rawMax : 6));
+      const max = Math.max(min, clampedMax);
       const count = Math.max(1, Math.floor(Number(diceCount) || 1));
       const faces = [];
-      for (let v = min; v <= 6; v++) faces.push(v);
+      for (let v = min; v <= max; v++) faces.push(v);
 
       let expected = 0;
       const n = faces.length;
@@ -801,9 +797,23 @@
         const prob = Math.pow((k + 1) / n, count) - Math.pow(k / n, count);
         expected += faces[k] * prob;
       }
-      console.log("[getExpectedMaxDie] count:", count, "min:", min, "expected:", expected);
+      console.log("[getExpectedMaxDie] count:", count, "min:", min, "max:", max, "expected:", expected);
       return expected;
     }
+
+    // [NEW] 枠・天気設定から適用すべき最大出目（maxDie）を取得
+    function getEffectiveMaxDie(slotDetail) {
+      let maxDie = 6;
+      if (state && state.weather && state.weather.enabled !== false && Number.isFinite(Number(state.weather.maxDie))) {
+        maxDie = Math.min(maxDie, Number(state.weather.maxDie));
+      }
+      if (slotDetail && Number.isFinite(Number(slotDetail.maxDie))) {
+        maxDie = Math.min(maxDie, Number(slotDetail.maxDie));
+      }
+      return Math.min(6, Math.max(1, Math.floor(maxDie)));
+    }
+
+
 
 
     function getGroup(groupId) {
@@ -2582,7 +2592,7 @@ function getUsedCost(p) {
     }
 
 
-    // [MODIFIED] ダイス回転開始（minDie 反映・事前カットイン後の直前呼び出しに対応）
+    // [MODIFIED] ダイス回転開始（minDie / maxDie 反映・事前カットイン後の直前呼び出しに対応）
     function revealCurrentSlotAndStartDice(options = {}) {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || rev.penaltyStage !== "none" || rev.awaitingNextRound) return;
@@ -2596,18 +2606,20 @@ function getUsedCost(p) {
       }
 
       const minDie = Math.min(6, Math.max(1, Number(currentSlot.minDie) || 1));
+      const maxDie = getEffectiveMaxDie(currentSlot);
       const diceCount = Math.max(1, Number(currentSlot.diceCount) || 1);
       const slotKey = `p5_active_slot_${rev.slotRound}_${currentP.id}`;
 
       rev.dicePhase = "spinning";
       rev.isSpinning = true;
-      rev.spinFaces = Array.from({ length: diceCount }, () => rollDie(minDie));
+      rev.spinFaces = Array.from({ length: diceCount }, () => rollDie(minDie, maxDie));
 
       console.log("[revealCurrentSlotAndStartDice] ダイス回転スタート:", {
         player: currentP?.name,
         slotNo: currentSlot.slotNo,
         diceCount,
         minDie,
+        maxDie,
         spinFaces: rev.spinFaces,
         skipPrePhase: Boolean(options.skipPrePhase)
       });
@@ -2621,6 +2633,7 @@ function getUsedCost(p) {
         }
       }, 120);
     }
+
 
 
     // [NEW] ダイス前スキル（属性変更・ダイス個数保証・最低出目保証）に該当するか判定
@@ -2786,7 +2799,7 @@ function getUsedCost(p) {
       if (rev.autoMode && !rev.finishedAll) scheduleAutoAdvance();
     }
 
-    // [MODIFIED] ライブ枠ダイスおよびペナルティダイスの回転更新
+    // [MODIFIED] ライブ枠ダイスおよびペナルティダイスの回転更新（minDie / maxDie 反映）
     function startDiceSpinTicker() {
       stopDiceSpinTicker();
       state.diceSpinTimer = setInterval(() => {
@@ -2797,7 +2810,7 @@ function getUsedCost(p) {
         const rev = state.liveReveal;
 
         if (rev.penaltyStage === "spinning") {
-          rev.penaltySpinFace = rollDie();
+          rev.penaltySpinFace = rollDie(1, 6);
           const penEl = document.getElementById("penalty-dice-face");
           if (penEl) {
             const targetP = state.players[rev.penaltyPlayerIdx];
@@ -2809,8 +2822,10 @@ function getUsedCost(p) {
         if (rev.isSpinning) {
           const currentP = state.players[rev.playerIdx];
           const currentSlot = currentP?.result?.slotDetails?.[rev.slotRound];
-          const diceCount = currentSlot?.diceCount || 1;
-          rev.spinFaces = Array.from({ length: diceCount }, () => rollDie());
+          const diceCount = Math.max(1, Number(currentSlot?.diceCount) || 1);
+          const minDie = Math.min(6, Math.max(1, Number(currentSlot?.minDie) || 1));
+          const maxDie = getEffectiveMaxDie(currentSlot);
+          rev.spinFaces = Array.from({ length: diceCount }, () => rollDie(minDie, maxDie));
 
           const containerEl = document.getElementById("live-dice-faces");
           if (containerEl) {
@@ -2821,6 +2836,7 @@ function getUsedCost(p) {
         }
       }, 90);
     }
+
 
 
     // [NEW] ペナルティダイスを振る必要があるプレイヤーか判定
