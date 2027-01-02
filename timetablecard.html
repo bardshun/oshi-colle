@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.48 MASTER SYNC</span>
+      <span class="brand-badge">v4.49 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -672,6 +672,45 @@
       black: "#3f3f46"
     };
 
+    // [NEW] 1枠ごとの実際の天気（ダイス最大出目 maxDie）
+    const WEATHER_STATES = {
+      sunny: { id: "sunny", name: "晴れ", icon: "☀️", maxDie: 6 },
+      cloudy: { id: "cloudy", name: "くもり", icon: "☁️", maxDie: 5 },
+      rainy: { id: "rainy", name: "雨", icon: "🌧️", maxDie: 4 },
+      stormy: { id: "stormy", name: "荒天", icon: "⛈️", maxDie: 3 }
+    };
+
+    // [NEW] 事前発表される天気予報（各枠の天気抽選の重み）
+    const WEATHER_FORECASTS = [
+      {
+        id: "all_sunny",
+        name: "快晴",
+        icon: "☀️",
+        hint: "雲ひとつない快晴予報。どの枠も晴れが続き、最大出目6を狙いやすい一日。",
+        weights: { sunny: 90, cloudy: 10, rainy: 0, stormy: 0 }
+      },
+      {
+        id: "sunny_occasionally_cloudy",
+        name: "晴れ時々くもり",
+        icon: "🌤️",
+        hint: "おおむね晴れだが、時おり雲が通り過ぎそう。たまに上限5に落ちる枠が混ざるかも。",
+        weights: { sunny: 65, cloudy: 35, rainy: 0, stormy: 0 }
+      },
+      {
+        id: "cloudy_sometimes_rain",
+        name: "くもり時々雨",
+        icon: "🌦️",
+        hint: "厚い雲が広がり、ふとした拍子に雨脚が強まりそう。上限4〜5が交錯する空模様。",
+        weights: { sunny: 15, cloudy: 50, rainy: 35, stormy: 0 }
+      },
+      {
+        id: "rainy_with_storm",
+        name: "雨時々荒天",
+        icon: "⛈️",
+        hint: "一日を通して不安定な空模様。雨や荒天が続き、最低値保証や倍率が頼りになりそう。",
+        weights: { sunny: 0, cloudy: 20, rainy: 50, stormy: 30 }
+      }
+    ];
 
 
     function loadMasterFromStorageOrDefault() {
@@ -832,18 +871,79 @@
       return expected;
     }
 
-    // [NEW] 枠・天気設定から適用すべき最大出目（maxDie）を取得
-    function getEffectiveMaxDie(slotDetail) {
+    function getEffectiveMaxDie(slotDetail, slotIdx = null) {
       let maxDie = 6;
-      if (state && state.weather && state.weather.enabled !== false && Number.isFinite(Number(state.weather.maxDie))) {
-        maxDie = Math.min(maxDie, Number(state.weather.maxDie));
+
+      // 枠番号が指定されていれば優先、なければ slotDetail から推定
+      const resolvedIdx = typeof slotIdx === "number"
+        ? slotIdx
+        : (slotDetail && typeof slotDetail.slotNo === "number" ? slotDetail.slotNo - 1 : null);
+
+      if (state && state.weather && state.weather.enabled !== false && resolvedIdx !== null) {
+        const sw = getSlotWeather(state.weather, resolvedIdx);
+        if (sw && Number.isFinite(Number(sw.maxDie))) {
+          maxDie = Math.min(maxDie, Number(sw.maxDie));
+        }
       }
+
       if (slotDetail && Number.isFinite(Number(slotDetail.maxDie))) {
         maxDie = Math.min(maxDie, Number(slotDetail.maxDie));
       }
+
       return Math.min(6, Math.max(1, Math.floor(maxDie)));
     }
 
+
+    function pickWeightedWeatherStateId(weights) {
+      const entries = Object.entries(weights || {}).filter(([, w]) => Number(w) > 0);
+      if (entries.length === 0) return "sunny";
+
+      const totalWeight = entries.reduce((sum, [, w]) => sum + Number(w), 0);
+      let r = Math.random() * totalWeight;
+      for (const [stateId, w] of entries) {
+        r -= Number(w);
+        if (r <= 0) return stateId;
+      }
+      return entries[entries.length - 1][0];
+    }
+
+    function rollWeatherState(enabled, maxSlots = 5) {
+      if (!enabled) return null;
+
+      const forecast = WEATHER_FORECASTS[Math.floor(Math.random() * WEATHER_FORECASTS.length)];
+      const slotCount = Math.max(1, Math.floor(Number(maxSlots) || 5));
+
+      // 枠ごとの天気を配列で生成（例：[sunny, cloudy, sunny, sunny, cloudy]）
+      const slotWeathers = [];
+      for (let i = 0; i < slotCount; i++) {
+        const stateId = pickWeightedWeatherStateId(forecast.weights);
+        const st = WEATHER_STATES[stateId] || WEATHER_STATES.sunny;
+        slotWeathers.push({
+          slotNo: i + 1,
+          id: st.id,
+          name: st.name,
+          icon: st.icon,
+          maxDie: st.maxDie
+        });
+      }
+
+      return {
+        enabled: true,
+        forecastId: forecast.id,
+        forecastName: forecast.name,
+        forecastIcon: forecast.icon,
+        hint: forecast.hint,
+        slotWeathers
+      };
+    }
+
+    // 枠インデックス（0始まり）からその枠の天気を取得するヘルパー
+    function getSlotWeather(weather, slotIdx) {
+      if (!weather || weather.enabled === false || !Array.isArray(weather.slotWeathers)) {
+        return null;
+      }
+      return weather.slotWeathers[slotIdx] || null;
+    }
 
 
 
@@ -1062,7 +1162,7 @@
       `;
     }
 
-    // [MODIFIED] ハコ設定（初期配布・競り回数）と deckCount 山札式スキル配布を組み込んだ startGameFromSetup
+    // [MODIFIED] startGameFromSetup（客層・枠別天気予報の抽選と state 保持を追加）
     function startGameFromSetup() {
       const playerCount = setupConfig.playerCount;
       const isSoloMode = playerCount === 1;
@@ -1091,18 +1191,6 @@
       const totalAuctionRounds = isSoloMode
         ? 0
         : (maxAuctionBySize === 0 ? 0 : Math.min(maxAuctionBySize, Math.max(1, maxPossibleRounds)));
-
-      console.log("[startGameFromSetup] 初期化パラメータ:", {
-        playerCount,
-        isSoloMode,
-        venueSize: commonVenue.size,
-        maxSlots,
-        budget: commonVenue.budget,
-        initGroupCount,
-        totalAuctionRounds,
-        groupDeckCount: groupDeck.length,
-        skillDeckCount: skillDeck.length
-      });
 
       const players = [];
       for (let i = 0; i < playerCount; i++) {
@@ -1148,10 +1236,35 @@
         });
       }
 
-            // [MODIFIED] setupConfig に audienceEnabled / audienceMaxBonusPt が未設定でも動くようデフォルト値を指定
+      // [MODIFIED] setupConfig に audienceEnabled / audienceMaxBonusPt が未設定でも動くようデフォルト値を指定
       const audienceEnabled = setupConfig.audienceEnabled !== undefined ? Boolean(setupConfig.audienceEnabled) : true;
       const audienceMaxBonusPt = Number(setupConfig.audienceMaxBonusPt) > 0 ? Number(setupConfig.audienceMaxBonusPt) : 4;
-      const audience = rollAudienceState(trend.id, audienceEnabled, audienceMaxBonusPt);
+      const audience = typeof rollAudienceState === "function"
+        ? rollAudienceState(trend.id, audienceEnabled, audienceMaxBonusPt)
+        : null;
+
+      // [NEW] 天気予報と枠ごとの天気推移を抽選（maxSlots 分）
+      const weatherEnabled = setupConfig.weatherEnabled !== undefined ? Boolean(setupConfig.weatherEnabled) : true;
+      const weather = typeof rollWeatherState === "function"
+        ? rollWeatherState(weatherEnabled, maxSlots)
+        : null;
+
+      console.log("[startGameFromSetup] 初期化パラメータ:", {
+        playerCount,
+        isSoloMode,
+        venueSize: commonVenue.size,
+        maxSlots,
+        budget: commonVenue.budget,
+        initGroupCount,
+        totalAuctionRounds,
+        groupDeckCount: groupDeck.length,
+        skillDeckCount: skillDeck.length,
+        audienceEnabled,
+        audienceMaxBonusPt,
+        audience,
+        weatherEnabled,
+        weather
+      });
 
       state = {
         phase: 1,
@@ -1162,7 +1275,8 @@
         loserRemainingPool: [],
         trend,
         venue: commonVenue,
-        audience, // [NEW] 客層データ
+        audience,
+        weather,
         players,
         idolDeck,
         groupDeck,
@@ -1173,10 +1287,10 @@
         totalAuctionRounds,
         logs: [
           `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${maxSlots}枠・予算${commonVenue.budget}・初期配布${initGroupCount}枚・競り${totalAuctionRounds}回・満足度上限なし）」` +
-          (audience ? ` ／ 👥 客層予想：${audience.hint}` : "")
+          (audience ? ` ／ 👥 客層予想：${audience.hint}` : "") +
+          (weather ? ` ／ ${weather.forecastIcon} 天気予報：${weather.forecastName}（${weather.hint}）` : "")
         ]
       };
-
 
       if (totalAuctionRounds > 0) {
         prepareAuctionPool();
@@ -1184,6 +1298,7 @@
       screen = "game";
       render();
     }
+
 
     // [NEW] ハコ設定から初期配布枚数と競り回数を取得（未指定時は既存ルール相当のフォールバック）
     function getVenueDealSettings(venue, isSoloMode) {
@@ -3658,7 +3773,7 @@ function getUsedCost(p) {
       render();
     }
 
-    // [MODIFIED] 後半枠の基本倍率（+0.1）をスキルカード有無にかかわらず反映する runLivePerformance
+    // [MODIFIED] runLivePerformance（枠ごとの天気 maxDie 抽選と客層ボーナス加算・内訳保持を追加）
     function runLivePerformance() {
       stopDiceSpinTicker();
 
@@ -3668,6 +3783,8 @@ function getUsedCost(p) {
       console.log("[runLivePerformance] 開演処理開始:", {
         trendId,
         trendMultiplier,
+        hasAudience: Boolean(state.audience?.enabled),
+        hasWeather: Boolean(state.weather?.enabled),
         playerCount: state.players?.length || 0
       });
 
@@ -3676,7 +3793,7 @@ function getUsedCost(p) {
         const lateStartIdx = Math.floor(maxSlots / 2);
         const oshiList = Array.isArray(p?.oshis) ? p.oshis : [];
 
-        // 1. ダイス前処理（属性変更・ダイス個数・最低出目抽選）と各種ボーナス集計
+        // 1. ダイス前処理（属性変更・ダイス個数・最低/最大出目抽選）と各種ボーナス集計
         const draftSlots = p.timetable.map((slot, idx) => {
           const isGroup = slot.type === "group";
           const isSolo = slot.type === "solo";
@@ -3720,7 +3837,7 @@ function getUsedCost(p) {
           }
           diceCount = Math.max(1, diceCount);
 
-          // ダイス最低値保証（minDie〜6 で抽選）
+          // ダイス最低値保証（minDie）と枠天気・スキル上限（maxDie）で抽選
           let minDie = 1;
           if (slotSk?.id === "sk_2") minDie = Math.max(minDie, 3);
           if (isSolo && oshiSk?.id === "sk_4") minDie = Math.max(minDie, 3);
@@ -3729,7 +3846,12 @@ function getUsedCost(p) {
           if (isSolo && Number(oshiFx.idolSoloMinDie)) minDie = Math.max(minDie, Number(oshiFx.idolSoloMinDie));
           minDie = Math.min(6, Math.max(1, minDie));
 
-          const rolls = Array.from({ length: diceCount }, () => rollDie(minDie));
+          const slotWeather = typeof getSlotWeather === "function" ? getSlotWeather(state.weather, idx) : null;
+          const maxDie = typeof getEffectiveMaxDie === "function"
+            ? getEffectiveMaxDie({ maxDie: slotFx.slotMaxDie }, idx)
+            : 6;
+
+          const rolls = Array.from({ length: diceCount }, () => rollDie(minDie, maxDie));
           const diceValue = Math.max(...rolls);
 
           // 固定Pt（グループ規模基準、ソロは基準1）
@@ -3783,9 +3905,14 @@ function getUsedCost(p) {
           }
           multiplier = Math.max(0.1, Number(multiplier.toFixed(2)));
 
-          console.log("[runLivePerformance] 枠倍率計算:", {
+          console.log("[runLivePerformance] 枠ダイス・倍率計算:", {
             playerName: p.name,
             slotNo: idx + 1,
+            weatherName: slotWeather?.name || "なし",
+            minDie,
+            maxDie,
+            rolls,
+            diceValue,
             isLateSlot,
             hasSlotSkill: Boolean(slotSk),
             hasOshiSkill: Boolean(oshiSk),
@@ -3805,6 +3932,8 @@ function getUsedCost(p) {
             slotMultiplier: multiplier,
             diceCount,
             minDie,
+            maxDie,
+            slotWeather,
             sizeMatch,
             rolls,
             diceValue,
@@ -3851,8 +3980,10 @@ function getUsedCost(p) {
         let rawPoints = 0;
         const slotDetails = draftSlots.map((d, idx) => {
           const trendPts = slotTrendPtsList[idx] || 0;
-          const audBonus = calcAudienceBonus(state.audience, d.attr);
-          const audiencePts = audBonus.pt;
+          const audBonus = typeof calcAudienceBonus === "function"
+            ? calcAudienceBonus(state.audience, d.attr)
+            : { pt: 0, ratio: 0, isWild: false };
+          const audiencePts = Number(audBonus.pt) || 0;
 
           const sumBeforeMult = d.diceValue + d.fixedPts + d.oshiPts + trendPts + d.skillPts + audiencePts;
           const exactSlotScore = sumBeforeMult * d.slotMultiplier;
@@ -3865,6 +3996,7 @@ function getUsedCost(p) {
             guaranteedDie: d.diceValue,
             bestDie: d.diceValue,
             minDie: d.minDie,
+            maxDie: d.maxDie,
             fixedPts: d.fixedPts,
             fixedBase: d.fixedPts,
             oshiPts: d.oshiPts,
@@ -3882,13 +4014,16 @@ function getUsedCost(p) {
           console.log("[runLivePerformance] 枠内訳:", {
             playerName: p.name,
             slotNo: d.slotNo,
+            weatherName: d.slotWeather?.name || "なし",
             rolls: d.rolls,
             minDie: d.minDie,
+            maxDie: d.maxDie,
             diceValue: d.diceValue,
             fixedPts: d.fixedPts,
             oshiPts: d.oshiPts,
             trendPts,
             skillPts: d.skillPts,
+            audiencePts,
             multiplier: d.slotMultiplier,
             slotScore
           });
@@ -3896,7 +4031,6 @@ function getUsedCost(p) {
           exactSlotSum += exactSlotScore;
           rawPoints += slotScore;
 
-          
           return {
             ...d,
             trendPts,
@@ -3910,14 +4044,13 @@ function getUsedCost(p) {
           };
         });
 
-
         const trendBonus = Number((rawTrendBonus * trendMultiplier).toFixed(1));
         const exactGrossScore = exactSlotSum;
         const grossScore = Number(exactGrossScore.toFixed(1));
 
         const usedCost = getUsedCost(p);
         const diffCost = Math.abs((Number(p?.venue?.budget) || 0) - usedCost);
-        const penaltyDie = rollDie(1);
+        const penaltyDie = rollDie(1, 6);
         const penalty = diffCost * penaltyDie;
 
         const exactFinalScore = exactGrossScore - penalty;
@@ -3959,12 +4092,12 @@ function getUsedCost(p) {
         playerIdx: 0,
         revealedByPlayer,
         isSpinning: false,
-        spinFaces: [rollDie(1)],
+        spinFaces: [rollDie(1, 6)],
         awaitingNextRound: true,
         penaltyStage: "none",
         penaltyPlayerIdx: 0,
         confirmedPenalties: {},
-        penaltySpinFace: rollDie(1),
+        penaltySpinFace: rollDie(1, 6),
         autoMode: false,
         finishedAll: false
       };
@@ -3978,6 +4111,7 @@ function getUsedCost(p) {
         revealCurrentSlotAndStartDice();
       }
     }
+
 
 
 
