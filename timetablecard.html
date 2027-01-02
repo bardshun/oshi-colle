@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.57 MASTER SYNC</span>
+      <span class="brand-badge">v4.58 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -711,6 +711,17 @@
         weights: { sunny: 0, cloudy: 20, rainy: 50, stormy: 30 }
       }
     ];
+
+    // [NEW] 複数ライブモード時の競りビッド設定（バランス調整はここを変更）
+    const AUCTION_BID_CONFIG = {
+      minBid: 0,
+      maxBid: 6,                 // サイコロ1個分と同額（0〜6pt）
+      payOnSoloWin: true,        // 単独希望で獲得したときに入札額を支払うか
+      payOnDuelWin: true,        // サイコロ対決で勝利したときに入札額を支払うか
+      loserRefundRatio: 1.0,     // 対決敗北時の返却率（1.0 = 全額返却 / 支払わない）
+      loserFallbackCost: 0       // 落選者の残りグループ獲得コスト（0 = 無料）
+    };
+
 
 
     function loadMasterFromStorageOrDefault() {
@@ -1162,28 +1173,40 @@
       `;
     }
 
-    // [MODIFIED] startGameFromSetup（客層・枠別天気予報の抽選と state 保持を追加）
+    // [MODIFIED] startGameFromSetup（複数ライブ設定・資金持ち越し・重み付き初期スキル抽選に対応）
     function startGameFromSetup() {
       const playerCount = setupConfig.playerCount;
       const isSoloMode = playerCount === 1;
-      const trend = MASTER_DATA.trends.find((t) => t.id === setupConfig.trendId) || MASTER_DATA.trends[0];
-      const commonVenue = MASTER_DATA.venues.find((v) => v.id === setupConfig.venueId) || MASTER_DATA.venues[0];
+      const isMultiSeries = !isSoloMode && setupConfig.seriesMode === "multi";
+      const multiCfg = isMultiSeries && typeof ensureMultiSeriesConfig === "function"
+        ? ensureMultiSeriesConfig()
+        : null;
+
+      // 進行インデックス（0始まり）・総ライブ数
+      const liveIndex = Math.max(
+        0,
+        Math.floor(Number(setupConfig.liveIndex ?? state?.liveIndex ?? 0) || 0)
+      );
+      const totalLives = isMultiSeries
+        ? Math.max(1, Math.floor(Number(multiCfg?.seriesCount ?? setupConfig.totalLives ?? 1) || 1))
+        : 1;
+
+      // 連戦時は該当ライブの plan（テーマ・ハコ）を優先、なければ setupConfig の選択値
+      const activePlan = isMultiSeries && Array.isArray(multiCfg?.plans)
+        ? multiCfg.plans[Math.min(liveIndex, multiCfg.plans.length - 1)]
+        : null;
+
+      const targetTrendId = activePlan?.trendId || setupConfig.trendId;
+      const targetVenueId = activePlan?.venueId || setupConfig.venueId;
+
+      const trend = MASTER_DATA.trends.find((t) => t.id === targetTrendId) || MASTER_DATA.trends[0];
+      const commonVenue = MASTER_DATA.venues.find((v) => v.id === targetVenueId) || MASTER_DATA.venues[0];
 
       const { maxSlots, initGroupCount, maxAuctionBySize } = getVenueDealSettings(commonVenue, isSoloMode);
 
       const idolDeck = shuffle(MASTER_DATA.idols);
       let groupDeck = shuffle(MASTER_DATA.groups);
       const skillDeck = createSkillDeckFromMaster(MASTER_DATA.skills, shuffle);
-
-      // 複数ライブ戦の進行情報があれば取得（未設定時は 1戦目/単発としてフラット抽選）
-      const liveIndex = Math.max(
-        0,
-        Math.floor(Number(setupConfig.liveIndex ?? state?.liveIndex ?? 0) || 0)
-      );
-      const totalLives = Math.max(
-        1,
-        Math.floor(Number(setupConfig.totalLives ?? state?.totalLives ?? 1) || 1)
-      );
 
       const perRound = Math.max(playerCount + 1, 3);
 
@@ -1202,8 +1225,14 @@
         ? 0
         : (maxAuctionBySize === 0 ? 0 : Math.min(maxAuctionBySize, Math.max(1, maxPossibleRounds)));
 
+      const initialSeriesFunds = isMultiSeries
+        ? Math.max(0, Number(multiCfg?.funds ?? setupConfig.multiSeriesFunds ?? 50) || 0)
+        : 0;
+
       const players = [];
       for (let i = 0; i < playerCount; i++) {
+        const prevPlayer = (liveIndex > 0 && Array.isArray(state?.players)) ? state.players[i] : null;
+
         const draftIdols = [];
         for (let k = 0; k < 7 && idolDeck.length > 0; k++) {
           draftIdols.push(idolDeck.pop());
@@ -1262,9 +1291,18 @@
           initGroups.push(groupDeck.pop());
         }
 
+        // 連戦 2戦目以降は資金を持ち越し、1戦目または単発は初期資金をセット
+        const playerFunds = isMultiSeries
+          ? (liveIndex > 0 && prevPlayer && Number.isFinite(Number(prevPlayer.funds))
+              ? Number(prevPlayer.funds)
+              : initialSeriesFunds)
+          : 0;
+
         players.push({
           id: i,
           name: isSoloMode ? "プロデューサー" : `P${i + 1}`,
+          funds: playerFunds,
+          extraBuyCount: 0,
           draftIdols,
           selectedDraftIds: [],
           oshis: [],
@@ -1291,9 +1329,21 @@
         ? rollWeatherState(weatherEnabled, maxSlots)
         : null;
 
+      const carriedLogs = (isMultiSeries && liveIndex > 0 && Array.isArray(state?.logs))
+        ? state.logs
+        : [];
+
+      const liveHeaderLog =
+        (isMultiSeries ? `【第${liveIndex + 1}/${totalLives}戦】` : "") +
+        `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${maxSlots}枠・予算${commonVenue.budget}・初期配布${initGroupCount}枚・競り${totalAuctionRounds}回・満足度上限なし）」` +
+        (isMultiSeries ? ` ／ 💰 所持金：${players.map((p) => `${p.name}=${p.funds}pt`).join(" / ")}` : "") +
+        (audience ? ` ／ 👥 客層予想：${audience.hint}` : "") +
+        (weather ? ` ／ ${weather.forecastIcon} 天気予報：${weather.forecastName}（${weather.hint}）` : "");
+
       console.log("[startGameFromSetup] 初期化パラメータ:", {
         playerCount,
         isSoloMode,
+        isMultiSeries,
         liveIndex,
         totalLives,
         venueSize: commonVenue.size,
@@ -1301,6 +1351,7 @@
         budget: commonVenue.budget,
         initGroupCount,
         totalAuctionRounds,
+        playerFunds: players.map((p) => p.funds),
         groupDeckCount: groupDeck.length,
         skillDeckCount: skillDeck.length,
         audienceEnabled,
@@ -1313,8 +1364,10 @@
       state = {
         phase: 1,
         isSoloMode,
+        isMultiSeries,
         liveIndex,
         totalLives,
+        multiPlans: isMultiSeries ? (multiCfg?.plans || []) : [],
         activePlayer: 0,
         passScreen: true,
         loserPickQueue: [],
@@ -1331,11 +1384,7 @@
         auctionPicks: {},
         auctionIndex: 0,
         totalAuctionRounds,
-        logs: [
-          `開演準備完了（${masterSync.sourceLabel}）：テーマ「${trend.name}」／ ハコ「${commonVenue.name}（${commonVenue.size}箱・${maxSlots}枠・予算${commonVenue.budget}・初期配布${initGroupCount}枚・競り${totalAuctionRounds}回・満足度上限なし）」` +
-          (audience ? ` ／ 👥 客層予想：${audience.hint}` : "") +
-          (weather ? ` ／ ${weather.forecastIcon} 天気予報：${weather.forecastName}（${weather.hint}）` : "")
-        ]
+        logs: carriedLogs.concat(liveHeaderLog)
       };
 
       if (totalAuctionRounds > 0) {
@@ -1761,9 +1810,18 @@
       state.loserRemainingPool = [];
     }
 
+    // [MODIFIED] pickAuctionGroup（選択したグループIDと入札ptを保存）
     function pickAuctionGroup(groupId) {
       const p = state.players[state.activePlayer];
-      state.auctionPicks[p.id] = groupId;
+      const bid = state.isMultiSeries ? getAuctionDraftBid(p) : 0;
+
+      if (!state.auctionPicks || typeof state.auctionPicks !== "object") {
+        state.auctionPicks = {};
+      }
+      state.auctionPicks[p.id] = {
+        groupId,
+        bid
+      };
 
       if (state.activePlayer + 1 < state.players.length) {
         nextPass(state.activePlayer + 1, 3);
@@ -1772,14 +1830,109 @@
       }
     }
 
-    // [MODIFIED] 競り被り発生時は宣言スキルを消費し、被りなし時は宣言を解除して手札へ返却
+
+
+    // [NEW] 入札額の正規化（0〜min(maxBid, 所持金) の整数に丸める）
+    function clampAuctionBid(player, rawBid) {
+      if (!state?.isMultiSeries) return 0;
+      const currentFunds = Math.max(0, Math.floor(Number(player?.funds) || 0));
+      const maxAllowed = Math.min(AUCTION_BID_CONFIG.maxBid, currentFunds);
+      const parsed = Math.floor(Number(rawBid) || 0);
+      return Math.max(AUCTION_BID_CONFIG.minBid, Math.min(maxAllowed, parsed));
+    }
+
+    // [NEW] 競り獲得時の入札額支払い
+    function spendAuctionBidFunds(player, bid, groupName = "") {
+      if (!state?.isMultiSeries || !player) return 0;
+      const normalizedBid = Math.max(0, Math.floor(Number(bid) || 0));
+      const before = Math.max(0, Math.floor(Number(player.funds) || 0));
+      const paid = Math.min(before, normalizedBid);
+      player.funds = before - paid;
+      console.log("[spendAuctionBidFunds] 競り入札額を支払い:", {
+        playerId: player.id,
+        playerName: player.name,
+        groupName,
+        bid: normalizedBid,
+        paid,
+        remFunds: player.funds
+      });
+      return paid;
+    }
+
+    // [NEW] 競り入札ドラフトの取得・更新・正規化
+    function getAuctionDraftBid(player) {
+      if (!state?.isMultiSeries || !player) return 0;
+      if (!state.auctionDraftBids || typeof state.auctionDraftBids !== "object") {
+        state.auctionDraftBids = {};
+      }
+      const current = state.auctionDraftBids[player.id];
+      const clamped = typeof clampAuctionBid === "function"
+        ? clampAuctionBid(player, current ?? 0)
+        : Math.max(0, Math.min(6, Math.floor(Number(current) || 0)));
+      state.auctionDraftBids[player.id] = clamped;
+      return clamped;
+    }
+
+    function setAuctionBid(rawBid) {
+      const p = state?.players?.[state.activePlayer];
+      if (!p) return 0;
+      if (!state?.isMultiSeries) {
+        if (state.auctionDraftBids) state.auctionDraftBids[p.id] = 0;
+        return 0;
+      }
+      if (!state.auctionDraftBids || typeof state.auctionDraftBids !== "object") {
+        state.auctionDraftBids = {};
+      }
+      const clamped = typeof clampAuctionBid === "function"
+        ? clampAuctionBid(p, rawBid)
+        : Math.max(0, Math.min(6, Math.floor(Number(rawBid) || 0)));
+      state.auctionDraftBids[p.id] = clamped;
+
+      // 再描画せずに現在画面の入札表示・プリセットボタン状態を即時更新
+      const valEl = document.querySelector("[data-auction-bid-value]");
+      if (valEl) valEl.textContent = `${clamped} pt`;
+      const inputEl = document.querySelector("[data-auction-bid-input]");
+      if (inputEl && String(inputEl.value) !== String(clamped)) {
+        inputEl.value = String(clamped);
+      }
+      document.querySelectorAll("[data-auction-bid-preset]").forEach((btn) => {
+        const presetVal = Number(btn.getAttribute("data-auction-bid-preset"));
+        if (presetVal === clamped) {
+          btn.classList.add("active-pill");
+        } else {
+          btn.classList.remove("active-pill");
+        }
+      });
+
+      return clamped;
+    }
+
+    function normalizeAuctionPick(rawPick) {
+      if (rawPick && typeof rawPick === "object") {
+        const groupId = rawPick.groupId;
+        const bid = Math.max(0, Math.floor(Number(rawPick.bid) || 0));
+        return { groupId, bid };
+      }
+      return { groupId: rawPick, bid: 0 };
+    }
+
+
+    // [MODIFIED] resolveAuction（入札pt方式：単独獲得時は入札ptを支払い、対決キューへ入札ptを引き継ぐ）
     function resolveAuction() {
       const byGroup = {};
+      const picksByPlayer = {};
       const claimedGroupIds = new Set();
       const losers = [];
 
       state.players.forEach((p) => {
-        const gId = state.auctionPicks[p.id];
+        const normalized = normalizeAuctionPick(state.auctionPicks?.[p.id]);
+        const gId = normalized.groupId;
+        const bid = state.isMultiSeries
+          ? (typeof clampAuctionBid === "function" ? clampAuctionBid(p, normalized.bid) : normalized.bid)
+          : 0;
+
+        picksByPlayer[p.id] = { groupId: gId, bid };
+
         if (gId !== undefined && gId !== null && gId !== "") {
           if (!byGroup[gId]) byGroup[gId] = [];
           byGroup[gId].push(p);
@@ -1797,13 +1950,28 @@
 
         if (contenders.length === 1) {
           const winner = contenders[0];
+          const winnerBid = picksByPlayer[winner.id]?.bid || 0;
           if (grp) {
             winner.ownedGroups.push(grp);
             claimedGroupIds.add(String(gId));
           }
-          addLog(`【競り】${groupName} は ${winner.name} が単独希望のため獲得！`);
+          if (state.isMultiSeries && winnerBid > 0 && AUCTION_BID_CONFIG?.payOnSoloWin !== false) {
+            const paid = typeof spendAuctionBidFunds === "function"
+              ? spendAuctionBidFunds(winner, winnerBid, groupName)
+              : 0;
+            addLog(`【競り】${groupName} は ${winner.name} が単独希望（入札 ${winnerBid}pt）のため獲得！（資金 -${paid}pt → 残${winner.funds}pt）`);
+          } else if (state.isMultiSeries) {
+            addLog(`【競り】${groupName} は ${winner.name} が単独希望（入札 0pt）のため獲得！（資金変動なし・残${winner.funds ?? 0}pt）`);
+          } else {
+            addLog(`【競り】${groupName} は ${winner.name} が単独希望のため獲得！`);
+          }
           return;
         }
+
+        const bids = {};
+        contenders.forEach((c) => {
+          bids[c.id] = picksByPlayer[c.id]?.bid || 0;
+        });
 
         duelQueue.push({
           groupId: String(gId),
@@ -1811,6 +1979,7 @@
           groupName,
           allContenders: contenders,
           contenders: [...contenders],
+          bids,
           round: 1,
           rolls: {},
           tieMessage: "",
@@ -1819,7 +1988,6 @@
       });
 
       if (duelQueue.length > 0) {
-        //consumeDeclaredInstantSkills(state.players);
         state.auctionDuel = {
           queue: duelQueue,
           currentIndex: 0,
@@ -1850,6 +2018,8 @@
         advanceAfterAuctionRound(losers, remainingPool);
       }
     }
+
+
 
 
     // [NEW] 競り被りサイコロ対決の回転タイマー管理
@@ -1903,7 +2073,7 @@
     }
 
 
-    // [MODIFIED] 回転中のサイコロをプレイヤー操作で停止し、出目＋即時スキル補正を確定する
+    // [MODIFIED] 回転中のサイコロをプレイヤー操作で停止し、出目＋即時スキル補正＋入札ptを確定する
     function rollAuctionDuelPlayer(playerId) {
       const duelState = state.auctionDuel;
       if (!duelState) return;
@@ -1918,24 +2088,33 @@
       const instantBonus = (pl.skills || [])
         .filter((sk) => sk.usedInstant)
         .reduce((sum, sk) => sum + (Number(sk.effects?.instantDiceBonus) || 0), 0);
+      const bidBonus = state?.isMultiSeries
+        ? Math.max(0, Math.floor(Number(duel.bids?.[playerId] ?? state.auctionPicks?.[playerId]?.bid ?? 0) || 0))
+        : 0;
+      const total = die + instantBonus + bidBonus;
 
       if (!duel.rolls) duel.rolls = {};
       duel.rolls[playerId] = {
         die,
         instantBonus,
-        total: die + instantBonus
+        bidBonus,
+        total
       };
 
       if (duel.contenders.every((c) => Boolean(duel.rolls[c.id]))) {
         stopAuctionDuelSpinTimer();
       }
 
-      addLog(`🎲 ${pl.name} がサイコロを止め、出目 ${die}${instantBonus ? `（スキル+${instantBonus}）＝合計 ${die + instantBonus}` : ""} を確定！`);
+      const parts = [`出目 ${die}`];
+      if (instantBonus) parts.push(`スキル ${instantBonus > 0 ? `+${instantBonus}` : instantBonus}`);
+      if (bidBonus) parts.push(`入札 +${bidBonus}pt`);
+      addLog(`🎲 ${pl.name} がサイコロを止め、${parts.join(" ＋ ")} ＝ 合計 ${total} を確定！`);
       render();
     }
 
 
-    // [MODIFIED] 対決終了時に残存する即時スキル宣言フラグをクリアして次へ進む
+
+    // [MODIFIED] 対決勝利時に入札ptを支払い（敗者は未払い）、残存する即時スキル宣言フラグをクリアして次へ進む
     function resolveCurrentAuctionDuelRound() {
       const duelState = state.auctionDuel;
       if (!duelState) return;
@@ -1973,10 +2152,27 @@
       duel.winnerId = winner.id;
       duel.tieMessage = "";
 
+      const rawWinnerBid = duel.bids?.[winner.id]
+        ?? (typeof normalizeAuctionPick === "function" ? normalizeAuctionPick(state.auctionPicks?.[winner.id])?.bid : 0)
+        ?? topEntries[0]?.bidBonus
+        ?? 0;
+      const winnerBid = state?.isMultiSeries
+        ? Math.max(0, Math.floor(Number(rawWinnerBid) || 0))
+        : 0;
+
+      let bidLogSuffix = "";
       if (duel.group) {
         winner.ownedGroups.push(duel.group);
         if (!duelState.claimedGroupIds.includes(String(duel.groupId))) {
           duelState.claimedGroupIds.push(String(duel.groupId));
+        }
+        if (state?.isMultiSeries && winnerBid > 0 && AUCTION_BID_CONFIG?.payOnDuelWin !== false) {
+          const paid = typeof spendAuctionBidFunds === "function"
+            ? spendAuctionBidFunds(winner, winnerBid, duel.groupName)
+            : 0;
+          bidLogSuffix = `（入札 -${paid}pt → 残${winner.funds}pt）`;
+        } else if (state?.isMultiSeries) {
+          bidLogSuffix = `（入札 0pt → 残${winner.funds ?? 0}pt）`;
         }
       }
 
@@ -1986,7 +2182,7 @@
         }
       });
 
-      addLog(`🏆【対決勝利】${winner.name} が「${duel.groupName}」を獲得！`);
+      addLog(`🏆【対決勝利】${winner.name} が「${duel.groupName}」を獲得！${bidLogSuffix}`);
 
       if (duelState.currentIndex + 1 < duelState.queue.length) {
         duelState.currentIndex += 1;
@@ -2024,7 +2220,8 @@
     }
 
 
-    // [MODIFIED] 競り被りサイコロ対決画面（対象グループカード表示・スキル補正反映・回転制御を維持）
+
+    // [MODIFIED] 競り被りサイコロ対決画面（入札pt＋出目＋即時スキル補正を表示）
     function renderAuctionDuel() {
       const duelState = state?.auctionDuel;
       if (!duelState) {
@@ -2053,6 +2250,7 @@
 
       const allRolled = duel.contenders.every((c) => Boolean(duel.rolls[c.id]));
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+      const isMulti = Boolean(state?.isMultiSeries);
 
       window.setTimeout(() => ensureAuctionDuelSpinning(duel), 0);
 
@@ -2064,7 +2262,7 @@
           </div>
 
           <p class="muted" style="margin-top:0;">
-            「<strong>${duel.groupName}</strong>」に希望が被りました！回転しているサイコロを各自ボタンで止めて出目を確定してください。
+            「<strong>${duel.groupName}</strong>」に希望が被りました！${isMulti ? "「サイコロ出目 ＋ 即時スキル補正 ＋ 入札pt」の合計で勝負し、勝者のみ入札ptを支払います。" : "回転しているサイコロを各自ボタンで止めて出目を確定してください。"}
           </p>
 
           ${duel.group && canUseCardUi ? `
@@ -2089,8 +2287,14 @@
             ${duel.contenders.map((c) => {
               const r = duel.rolls[c.id];
               const spinningVal = duel.spinFaces[c.id] || 1;
+              const bidPt = isMulti
+                ? Math.max(0, Math.floor(Number(r?.bidBonus ?? duel.bids?.[c.id] ?? state.auctionPicks?.[c.id]?.bid ?? 0) || 0))
+                : 0;
               const bonusText = r && r.instantBonus
                 ? ` ＋ スキル <strong>${r.instantBonus > 0 ? `+${r.instantBonus}` : r.instantBonus}</strong>`
+                : "";
+              const bidText = isMulti && bidPt > 0
+                ? ` ＋ 入札 <strong>+${bidPt}pt</strong>`
                 : "";
 
               return `
@@ -2099,9 +2303,14 @@
                     <strong>${c.name}</strong>
                     <span class="tag">${r ? "出目確定" : "回転中..."}</span>
                   </div>
+                  ${isMulti ? `
+                    <div class="muted" style="font-size:0.82rem; margin-top:4px;">
+                      入札額：<strong>${bidPt}pt</strong>（所持金：${c.funds ?? 0}pt）
+                    </div>
+                  ` : ""}
                   <div style="font-size:1.15rem; margin:8px 0;">
                     ${r
-                      ? `🎲 確定出目 <strong>${r.die}</strong>${bonusText} ＝ <strong>${r.total}</strong>`
+                      ? `🎲 確定出目 <strong>${r.die}</strong>${bonusText}${bidText} ＝ <strong>${r.total}</strong>`
                       : `🎲 回転中：<strong data-duel-spin-face="${c.id}">${spinningVal}</strong>`}
                   </div>
                   <button class="primary" ${r ? "disabled" : ""} onclick="rollAuctionDuelPlayer(${c.id})">
@@ -4888,7 +5097,7 @@ function getUsedCost(p) {
       if (typeof render === "function") render();
     }
 
-    // [MODIFIED] renderSetupScreen（1戦ずつは既存維持、複数ライブ時は2〜5戦選択・連戦分のテーマ＆ハコ一括設定・資金設定枠を追加）
+    // [MODIFIED] renderSetupScreen（連戦資金プリセットの注釈を更新）
     function renderSetupScreen() {
       const selectedTrend = MASTER_DATA.trends.find((t) => t.id === setupConfig.trendId) || MASTER_DATA.trends[0];
       const selectedVenue = MASTER_DATA.venues.find((v) => v.id === setupConfig.venueId) || MASTER_DATA.venues[0];
@@ -5020,7 +5229,7 @@ function getUsedCost(p) {
                     onclick="setMultiSeriesFunds(${preset})"
                   >${preset}pt</button>
                 `).join("")}
-                <span class="muted" style="font-size:0.76rem; align-self:center;">（※ゲーム進行への反映は後続で追加）</span>
+                <span class="muted" style="font-size:0.76rem; align-self:center;">（※連戦開始時に各プレイヤーへ付与・持ち越し）</span>
               </div>
 
               <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;">
@@ -5154,7 +5363,7 @@ function getUsedCost(p) {
           </div>
         </div>
       `;
-    }
+}
 
 
     // [MODIFIED] 配布された推し候補を大カード（lg）で描画し、全体スペックを確認しながら選べるようにする
@@ -5234,13 +5443,20 @@ function getUsedCost(p) {
       `;
     }
 
-    // [MODIFIED] 手持ち一覧を削除し、即時スキルを中カード表示＋宣言キャンセル対応に変更
+    // [MODIFIED] renderPhase3（複数ライブモード時の入札pt選択 0〜6pt に対応）
     function renderPhase3() {
       stopAuctionDuelSpinTimer();
 
       const p = state.players[state.activePlayer];
       const usedCost = getUsedCost(p);
       const remBudget = p.venue.budget - usedCost;
+      const isMulti = Boolean(state.isMultiSeries);
+      const currentFunds = Math.max(0, Number(p.funds) || 0);
+      const maxBidAllowed = isMulti
+        ? Math.min(AUCTION_BID_CONFIG?.maxBid ?? 6, currentFunds)
+        : 0;
+      const currentBid = isMulti ? getAuctionDraftBid(p) : 0;
+
       const oshiGroupIds = new Set(p.oshis.map((o) => String(o.idol.groupId)));
       const activeInstantBonus = (p.skills || [])
         .filter((sk) => sk.usedInstant)
@@ -5249,23 +5465,62 @@ function getUsedCost(p) {
       const compactWrapStyle = "display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start;";
       const compactCardBoxStyle = "width:fit-content; max-width:100%; display:flex; flex-direction:column; align-items:center; gap:6px;";
 
+      const presetValues = [0, 1, 2, 3, 4, 5, 6].filter((v) => v <= maxBidAllowed);
+
       return `
         <div class="card">
           <div class="card-header">
             <h2 class="card-title">競りフェーズ（${state.auctionIndex + 1} / ${state.totalAuctionRounds} 回目）：${p.name} の希望選択</h2>
-            <span class="pill">希望が被ったらサイコロ対決！（同点は再ロール）</span>
+            <span class="pill">希望が被ったら「出目＋スキル＋入札pt」で対決！</span>
           </div>
 
           <div class="status-strip" style="margin-bottom:14px;">
             <div>共通ハコ：<strong>${p.venue.name}</strong>（<strong>[${p.venue.size}]</strong>・${p.venue.maxSlots}枠）</div>
+            ${isMulti ? `<div>💰 連戦所持金：<strong>${currentFunds} pt</strong>（入札上限：<strong>${maxBidAllowed} pt</strong>）</div>` : ""}
             <div>現在コスト：<strong>${usedCost} / ${p.venue.budget}</strong>（残り予算目安：<strong>${remBudget}</strong>）</div>
             <div>所持グループ：<strong>${p.ownedGroups.length}枚</strong></div>
             <div>現在の競りダイス補正：<strong>${activeInstantBonus >= 0 ? `+${activeInstantBonus}` : activeInstantBonus}</strong></div>
           </div>
 
-          <p class="muted" style="margin-top:0;">
-            獲得したいグループを1つ選んでください。他のプレイヤーと希望が被った場合、該当プレイヤー同士でサイコロ（1d6＋即時スキル補正）を振り、出目合計が高い方が獲得します。
-          </p>
+          ${isMulti ? `
+            <div class="item-card" style="padding:12px; margin-bottom:16px; border-color:var(--accent);">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                <div>
+                  <strong>🎯 競り入札pt（0〜${AUCTION_BID_CONFIG?.maxBid ?? 6}pt）</strong>
+                  <span class="tag" style="margin-left:6px;" data-auction-bid-value>${currentBid} pt</span>
+                  <div class="muted" style="font-size:0.8rem; margin-top:2px;">
+                    0ptでも被らなければ獲得可。単独獲得または対決勝利時のみ入札ptを支払い、対決敗北時は支払いません。
+                  </div>
+                </div>
+
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">
+                  ${presetValues.map((val) => `
+                    <button
+                      type="button"
+                      data-auction-bid-preset="${val}"
+                      class="${currentBid === val ? "active-pill" : ""}"
+                      style="padding:4px 10px; font-size:0.82rem;"
+                      onclick="setAuctionBid(${val})"
+                    >${val}pt</button>
+                  `).join("")}
+                  <input
+                    type="number"
+                    data-auction-bid-input
+                    min="0"
+                    max="${maxBidAllowed}"
+                    step="1"
+                    value="${currentBid}"
+                    onchange="setAuctionBid(this.value)"
+                    style="width:72px;"
+                  />
+                </div>
+              </div>
+            </div>
+          ` : `
+            <p class="muted" style="margin-top:0;">
+              獲得したいグループを1つ選んでください。他のプレイヤーと希望が被った場合、該当プレイヤー同士でサイコロ（1d6＋即時スキル補正）を振り、出目合計が高い方が獲得します。
+            </p>
+          `}
 
           <div style="${compactWrapStyle} margin-bottom:20px;">
             ${state.auctionPool.map((grp, idx) => {
@@ -5295,7 +5550,12 @@ function getUsedCost(p) {
                     ${diceCount === 3 ? `<span class="tag" style="color:var(--ok); border:1px solid rgba(56,217,150,0.4);">🎯 規模一致(3個)</span>` : ""}
                     ${isExactBudget ? `<span class="tag" style="color:var(--party); border:1px solid rgba(255,212,59,0.4);">💰 予算ジャスト</span>` : ""}
                   </div>
-                  <button class="primary" onclick="pickAuctionGroup('${grp.id}')">このグループを希望</button>
+                  <button
+                    class="primary"
+                    onclick="pickAuctionGroup('${grp.id}')"
+                  >
+                    このグループを希望
+                  </button>
                 </div>
               `;
             }).join("")}
@@ -5339,6 +5599,7 @@ function getUsedCost(p) {
         </div>
       `;
     }
+
 
 
     // [MODIFIED] 競り負けフォローの残りグループ候補を LivehouseCardUI（中表示・外枠幅縮小）へ統一
