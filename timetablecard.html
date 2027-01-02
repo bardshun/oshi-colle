@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.47 MASTER SYNC</span>
+      <span class="brand-badge">v4.48 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -781,6 +781,37 @@
       console.log("[rollDie] minFace:", min, "maxFace:", max, "rolled:", rolled);
       return rolled;
     }
+
+    // [RESTORED] グループ規模とハコ規模の差に応じて振るダイス個数を返す
+    function getDiceCountByDistance(groupSize, venueSize) {
+      const sizeRankMap = {
+        "小": 1,
+        "中": 2,
+        "大": 3
+      };
+
+      const gRank = typeof groupSize === "number"
+        ? groupSize
+        : (sizeRankMap[groupSize] ?? 2);
+      const vRank = typeof venueSize === "number"
+        ? venueSize
+        : (sizeRankMap[venueSize] ?? 2);
+
+      const diff = Math.abs(gRank - vRank);
+      let diceCount = 2;
+
+      if (diff === 0) {
+        diceCount = 3;
+      } else if (diff === 1) {
+        diceCount = 2;
+      } else {
+        diceCount = 1;
+      }
+
+      console.log("[getDiceCountByDistance] groupSize:", groupSize, "venueSize:", venueSize, "diff:", diff, "diceCount:", diceCount);
+      return diceCount;
+    }
+
 
     function getExpectedMaxDie(diceCount, minFace = 1, maxFace = 6) {
       const min = Math.min(6, Math.max(1, Math.floor(Number(minFace) || 1)));
