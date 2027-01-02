@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.52 MASTER SYNC</span>
+      <span class="brand-badge">v4.53 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -3630,11 +3630,13 @@ function getUsedCost(p) {
           rev.cutinPlaying = true;
           try {
             await playWeatherCutin({
+              weatherId: nextWeather.id,
               title: `WEATHER CHANGE · 第${nextSlotIdx + 1}枠`,
               message: `${nextWeather.icon || ""} ${weatherMessage}`,
               subText: `${nextWeather.name}（ダイス最大出目：${nextWeather.maxDie}）`,
-              durationMs: 1100
+              durationMs: 1450
             });
+
           } finally {
             rev.cutinPlaying = false;
           }
@@ -3929,8 +3931,9 @@ function getUsedCost(p) {
     }
 
 
-    // [MODIFIED] 半透明の天気帯にメッセージを右から出し、中央でやや左へスライドさせて左へ消す演出
+    // [MODIFIED] playWeatherCutin（weatherId に応じて半透明帯の色味をわずかに変化）
     async function playWeatherCutin({
+      weatherId = "",
       title = "WEATHER",
       message = "",
       subText = "",
@@ -3943,6 +3946,9 @@ function getUsedCost(p) {
 
       ensureWeatherCutinStyle();
 
+      const themeKey = weatherId && WEATHER_RIBBON_THEMES[weatherId] ? weatherId : "default";
+      const theme = WEATHER_RIBBON_THEMES[themeKey] || WEATHER_RIBBON_THEMES.default;
+
       const { backdrop, content } = ensureCutinLayer();
       const safeTitle = typeof escapeHtml === "function" ? escapeHtml(title) : String(title);
       const safeMessage = typeof escapeHtml === "function" ? escapeHtml(message) : String(message);
@@ -3950,6 +3956,8 @@ function getUsedCost(p) {
       const totalMs = Math.max(600, Number(durationMs) || 1500);
 
       console.log("[playWeatherCutin] 帯演出再生開始:", {
+        weatherId,
+        themeKey,
         title,
         message,
         subText,
@@ -3958,7 +3966,10 @@ function getUsedCost(p) {
 
       content.innerHTML = `
         <div class="lh-weather-ribbon-wrap">
-          <div class="lh-weather-ribbon" style="--weather-cutin-ms:${totalMs}ms;">
+          <div
+            class="lh-weather-ribbon"
+            style="--weather-cutin-ms:${totalMs}ms; --weather-ribbon-bg:${theme.ribbonBg}; --weather-ribbon-border:${theme.borderColor}; --weather-ribbon-badge-bg:${theme.badgeBg};"
+          >
             <div class="lh-weather-ribbon-inner" style="--weather-cutin-ms:${totalMs}ms;">
               <span class="lh-weather-ribbon-badge">${safeTitle}</span>
               <span class="lh-weather-ribbon-msg">${safeMessage}</span>
