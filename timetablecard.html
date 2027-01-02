@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.49 MASTER SYNC</span>
+      <span class="brand-badge">v4.50 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -2898,10 +2898,48 @@ function getUsedCost(p) {
     }
 
 
-    // [MODIFIED] 枠オープン → ダイス前カットイン（属性変更 → ダイス個数・最低出目） → ダイス回転開始へ進める
+    // [MODIFIED] startNextLiveSlotRound（第1枠開始時に天気予報・客層予測を控えめに表示）
     async function startNextLiveSlotRound() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || rev.cutinPlaying) return;
+
+      const isFirstSlot = rev.slotRound === 0;
+      const audience = state?.audience?.enabled ? state.audience : null;
+      const weather = state?.weather?.enabled ? state.weather : null;
+      const firstSlotWeather = weather && typeof getSlotWeather === "function"
+        ? getSlotWeather(weather, rev.slotRound)
+        : null;
+
+      if (isFirstSlot && (weather || audience) && typeof playWeatherCutin === "function") {
+        const forecastPart = weather
+          ? `天気予報：${weather.forecastIcon || ""} ${weather.forecastName}`
+          : "";
+        const audiencePart = audience
+          ? `客層予想：${audience.hint}`
+          : "";
+        const combinedMessage = [forecastPart, audiencePart].filter(Boolean).join(" ／ ");
+        const subText = firstSlotWeather
+          ? `第1枠は ${firstSlotWeather.icon || ""} ${firstSlotWeather.name}（ダイス上限 ${firstSlotWeather.maxDie}）でスタート`
+          : "";
+
+        console.log("[startNextLiveSlotRound] 第1枠開始前の予報・客層案内:", {
+          forecastName: weather?.forecastName || null,
+          audienceHint: audience?.hint || null,
+          firstSlotWeather
+        });
+
+        rev.cutinPlaying = true;
+        try {
+          await playWeatherCutin({
+            title: "LIVE CONDITION",
+            message: combinedMessage,
+            subText,
+            durationMs: 1400
+          });
+        } finally {
+          rev.cutinPlaying = false;
+        }
+      }
 
       rev.awaitingNextRound = false;
       rev.playerIdx = 0;
@@ -2944,6 +2982,7 @@ function getUsedCost(p) {
 
       if (rev.autoMode && !rev.finishedAll) scheduleAutoAdvance();
     }
+
 
     // [MODIFIED] ライブ枠ダイスおよびペナルティダイスの回転更新（minDie / maxDie 反映）
     function startDiceSpinTicker() {
@@ -3472,7 +3511,7 @@ function getUsedCost(p) {
       return total;
     }
 
-    // [MODIFIED] 次プレイヤー・次枠へ進む際も事前カットイン（属性変更 → ダイス個数・最低出目）を挟む advanceLiveRevealStep
+    // [MODIFIED] advanceLiveRevealStep（第2枠以降へ進む際、前枠から天気が変化した場合のみ控えめカットインを表示）
     async function advanceLiveRevealStep() {
       const rev = state?.liveReveal;
       if (!rev || rev.finishedAll || rev.cutinPlaying) return;
@@ -3559,7 +3598,49 @@ function getUsedCost(p) {
         if (typeof stopDiceSpinTicker === "function") {
           stopDiceSpinTicker();
         }
-        rev.slotRound += 1;
+
+        const prevSlotIdx = rev.slotRound;
+        const nextSlotIdx = rev.slotRound + 1;
+        const prevWeather = state?.weather?.enabled && typeof getSlotWeather === "function"
+          ? getSlotWeather(state.weather, prevSlotIdx)
+          : null;
+        const nextWeather = state?.weather?.enabled && typeof getSlotWeather === "function"
+          ? getSlotWeather(state.weather, nextSlotIdx)
+          : null;
+
+        const weatherChanged = Boolean(prevWeather && nextWeather && prevWeather.id !== nextWeather.id);
+        console.log("[advanceLiveRevealStep] 枠遷移の天気チェック:", {
+          fromSlotNo: prevSlotIdx + 1,
+          toSlotNo: nextSlotIdx + 1,
+          prevWeatherId: prevWeather?.id || null,
+          nextWeatherId: nextWeather?.id || null,
+          weatherChanged
+        });
+
+        if (weatherChanged && typeof playWeatherCutin === "function") {
+          const changeMessageMap = {
+            sunny: "雲が晴れて日が差してきた",
+            cloudy: "空が曇ってきた",
+            rainy: "雨が降ってきた",
+            stormy: "天候が荒れてきた"
+          };
+          const weatherMessage = changeMessageMap[nextWeather.id] || `${nextWeather.name}に変わってきた`;
+          addLog(`${nextWeather.icon || ""} 第${nextSlotIdx + 1}枠に向けて天気が変化：${weatherMessage}（ダイス上限 ${nextWeather.maxDie}）`);
+
+          rev.cutinPlaying = true;
+          try {
+            await playWeatherCutin({
+              title: `WEATHER CHANGE · 第${nextSlotIdx + 1}枠`,
+              message: `${nextWeather.icon || ""} ${weatherMessage}`,
+              subText: `${nextWeather.name}（ダイス最大出目：${nextWeather.maxDie}）`,
+              durationMs: 1100
+            });
+          } finally {
+            rev.cutinPlaying = false;
+          }
+        }
+
+        rev.slotRound = nextSlotIdx;
         rev.playerIdx = 0;
         rev.isSpinning = false;
         rev.dicePhase = "before";
@@ -3715,6 +3796,41 @@ function getUsedCost(p) {
       await waitCutinMs(200);
     }
 
+    // [NEW] 天気予報・客層予測（第1枠開始時）および天気変化時（第2枠以降）の控えめカットイン演出
+    async function playWeatherCutin({
+      title = "WEATHER",
+      message = "",
+      subText = "",
+      durationMs = 1150
+    }) {
+      if (typeof ensureCutinLayer !== "function" || typeof waitCutinMs !== "function") {
+        console.warn("[playWeatherCutin] カットイン基盤関数が見つかりません");
+        return;
+      }
+
+      const { backdrop, content } = ensureCutinLayer();
+      const safeTitle = typeof escapeHtml === "function" ? escapeHtml(title) : String(title);
+      const safeMessage = typeof escapeHtml === "function" ? escapeHtml(message) : String(message);
+      const safeSubText = typeof escapeHtml === "function" ? escapeHtml(subText) : String(subText);
+
+      console.log("[playWeatherCutin] 再生開始:", { title, message, subText, durationMs });
+
+      content.innerHTML = `
+        <div class="lh-trend-toast">
+          <div class="lh-trend-toast-label">${safeTitle}</div>
+          <div class="lh-trend-toast-main">${safeMessage}</div>
+          ${safeSubText ? `<div class="lh-trend-toast-pts">${safeSubText}</div>` : ""}
+        </div>
+      `;
+      backdrop.classList.add("is-open");
+
+      await waitCutinMs(durationMs);
+      backdrop.classList.remove("is-open");
+      content.innerHTML = "";
+      await waitCutinMs(180);
+
+      console.log("[playWeatherCutin] 再生完了");
+    }
 
 
 
@@ -4935,11 +5051,17 @@ function getUsedCost(p) {
     }
 
 
-    // [MODIFIED] 事前発動スキル演出（ダイス前）と事後発動スキル演出・内訳順（例A＋例B）に対応させた renderPhase5
+    // [MODIFIED] renderPhase5（現在枠の天気アイコン・名称・ダイス上限表示を追加）
     function renderPhase5() {
       const rev = state.liveReveal;
       const headingText = state.isSoloMode ? "📊 1人用スコア試算・ダイス公開" : "🎤 ライブ開演・枠ごとサイコロ公開";
       const canUseCardUi = typeof LivehouseCardUI !== "undefined" && typeof LivehouseCardUI.renderCard === "function";
+
+      const activeWeather = state?.weather?.enabled && typeof getSlotWeather === "function" && typeof rev?.slotRound === "number"
+        ? getSlotWeather(state.weather, rev.slotRound)
+        : null;
+      const forecastInfo = state?.weather?.enabled ? state.weather : null;
+      const audienceInfo = state?.audience?.enabled ? state.audience : null;
 
       console.log("[renderPhase5] 描画開始:", {
         hasRev: Boolean(rev),
@@ -4948,10 +5070,11 @@ function getUsedCost(p) {
         slotRound: rev?.slotRound,
         playerIdx: rev?.playerIdx,
         isSpinning: Boolean(rev?.isSpinning),
-        dicePhase: rev?.dicePhase || null
+        dicePhase: rev?.dicePhase || null,
+        activeWeather: activeWeather ? `${activeWeather.name}(max:${activeWeather.maxDie})` : null
       });
 
-      // 事前発動スキル（ダイスを振る前：属性変更・ダイス個数保証・最低出目保証）の要約配列を作るローカル補助
+      // 事前発動スキル（ダイスを振る前：属性変更・ダイス個数保証・最低/最大出目制限）の要約配列を作るローカル補助
       const getPreDiceEffectBadges = (slotDetail) => {
         if (!slotDetail) return [];
         const list = [];
@@ -4962,8 +5085,10 @@ function getUsedCost(p) {
         if (Number(slotDetail.diceCount) > 0) {
           list.push(`ダイス ${Number(slotDetail.diceCount)}個`);
         }
-        if (Number(slotDetail.minDie) > 1) {
-          list.push(`出目 ${Number(slotDetail.minDie)}〜6 抽選`);
+        const minD = Number(slotDetail.minDie) > 1 ? Number(slotDetail.minDie) : 1;
+        const maxD = Number(slotDetail.maxDie) > 0 ? Number(slotDetail.maxDie) : (activeWeather?.maxDie || 6);
+        if (minD > 1 || maxD < 6) {
+          list.push(`出目 ${minD}〜${maxD} 抽選`);
         }
         return list;
       };
@@ -4981,6 +5106,33 @@ function getUsedCost(p) {
           list.push(`倍率 ×${mult}`);
         }
         return list;
+      };
+
+      // [NEW] 画面上部用の現在枠天気・予報・客層予測バー
+      const renderTopEnvironmentBar = (slotNumberText) => {
+        if (!activeWeather && !forecastInfo && !audienceInfo) return "";
+        const safeEscape = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v ?? "");
+        return `
+          <div class="item-card" style="padding:10px 14px; margin-bottom:14px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; background:var(--bg);">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+              ${activeWeather ? `
+                <span class="tag" style="font-size:0.9rem; padding:4px 10px; border-color:var(--accent);">
+                  ${safeEscape(slotNumberText)} 天気：<strong>${safeEscape(activeWeather.icon || "")} ${safeEscape(activeWeather.name)}</strong>（最大出目 <strong>${safeEscape(activeWeather.maxDie)}</strong>）
+                </span>
+              ` : ""}
+              ${forecastInfo ? `
+                <span class="muted" style="font-size:0.82rem;">
+                  予報：${safeEscape(forecastInfo.forecastIcon || "")} ${safeEscape(forecastInfo.forecastName)}
+                </span>
+              ` : ""}
+            </div>
+            ${audienceInfo ? `
+              <div class="muted" style="font-size:0.82rem;">
+                👥 客層：${safeEscape(audienceInfo.hint)}
+              </div>
+            ` : ""}
+          </div>
+        `;
       };
 
       const renderSlotCard = (slotDetail, size, stateKey, isFaceDown = false) => {
@@ -5071,6 +5223,7 @@ function getUsedCost(p) {
                   🎤 第${rev.slotRound + 1}枠の発表へ進む →
                 </button>
               </div>
+              ${renderTopEnvironmentBar(`第${rev.slotRound + 1}枠`)}
               <p class="muted">
                 ${rev.slotRound === 0
                   ? "ライブ開演の準備が整いました。ボタンを押すと第1枠の発表（裏向き→表向き＋ダイス回転）が始まります。"
@@ -5126,6 +5279,8 @@ function getUsedCost(p) {
               </div>
             </div>
 
+            ${renderTopEnvironmentBar(`第${rev.slotRound + 1}枠`)}
+
             ${rev.lastRetroNotice ? `
               <div class="ok" style="padding:8px 12px; margin-bottom:12px; border:1px solid rgba(56,217,150,0.45); border-radius:8px; font-size:0.88rem;">
                 ✨ 第${rev.lastRetroNotice.triggerSlotNo}枠の公開により、第${rev.lastRetroNotice.targetSlotNo}枠（${rev.lastRetroNotice.targetLabel}）へ遡り <strong>+${rev.lastRetroNotice.retroPts}pt</strong> 成立！
@@ -5143,6 +5298,7 @@ function getUsedCost(p) {
                     <span class="tag">第${rev.slotRound + 1}枠 / ${currentSlot.diceCount}個ダイス</span>
                     <strong style="font-size:1.1rem; margin-left:6px;">${currentSlot.label}</strong>
                     <span class="tag attr-${currentSlot.attr}">${ATTR_LABEL[currentSlot.attr]}</span>
+                    ${activeWeather ? `<span class="tag">${activeWeather.icon || ""} ${activeWeather.name}（上限${activeWeather.maxDie}）</span>` : ""}
                   </div>
 
                   <div style="font-size:0.84rem; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
@@ -5152,7 +5308,7 @@ function getUsedCost(p) {
 
                   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:700;">
                     ${isBeforeDice ? `
-                      <span class="muted" style="font-size:0.9rem;">②出目抽選待機中（属性・個数・最低出目を確認してからダイスを振ります）</span>
+                      <span class="muted" style="font-size:0.9rem;">②出目抽選待機中（属性・個数・最低/最大出目を確認してからダイスを振ります）</span>
                     ` : rev.isSpinning ? `
                       <span id="live-dice-faces" style="display:flex; gap:6px; flex-wrap:wrap;">
                         ${spinningDice.map((val, i) => `<span class="tag" style="font-size:0.95rem; padding:4px 8px;">🎲${i + 1}: <strong>${val}</strong></span>`).join("")}
@@ -5343,6 +5499,7 @@ function getUsedCost(p) {
         </div>
       `;
     }
+
 
 
 
@@ -5645,43 +5802,7 @@ function getUsedCost(p) {
       backdrop.classList.add("is-open");
     }
 
-    // [NEW] カットイン演出用スリープ
-    function waitCutinMs(ms) {
-      return new Promise((resolve) => setTimeout(resolve, ms));
-    }
 
-    // [NEW] カットイン用DOMコンテナを取得（なければ自動生成）
-    function ensureCutinLayer() {
-      let backdrop = document.getElementById("lhCutinBackdrop");
-      if (!backdrop) {
-        backdrop = document.createElement("div");
-        backdrop.id = "lhCutinBackdrop";
-        backdrop.className = "lh-cutin-backdrop";
-        backdrop.setAttribute("aria-live", "polite");
-        backdrop.innerHTML = `<div id="lhCutinContent"></div>`;
-        document.body.appendChild(backdrop);
-      }
-      const content = document.getElementById("lhCutinContent");
-      return { backdrop, content };
-    }
-
-    // [NEW] トレンドボーナス演出（控えめな中央枠）
-    async function playTrendCutin({ title = "TREND BONUS", message = "", bonusText = "" }) {
-      const { backdrop, content } = ensureCutinLayer();
-      content.innerHTML = `
-        <div class="lh-trend-toast">
-          <div class="lh-trend-toast-label">${escapeHtml(title)}</div>
-          <div class="lh-trend-toast-main">${escapeHtml(message)}</div>
-          ${bonusText ? `<div class="lh-trend-toast-pts">${escapeHtml(bonusText)}</div>` : ""}
-        </div>
-      `;
-      backdrop.classList.add("is-open");
-
-      await waitCutinMs(1250);
-      backdrop.classList.remove("is-open");
-      content.innerHTML = "";
-      await waitCutinMs(200);
-    }
 
 
     window.addEventListener("beforeunload", (event) => {
