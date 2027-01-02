@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.50 MASTER SYNC</span>
+      <span class="brand-badge">v4.51 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -3796,41 +3796,151 @@ function getUsedCost(p) {
       await waitCutinMs(200);
     }
 
-    // [NEW] 天気予報・客層予測（第1枠開始時）および天気変化時（第2枠以降）の控えめカットイン演出
+    // [NEW] 天気帯カットイン用CSSを一度だけページへ注入するヘルパー
+    function ensureWeatherCutinStyle() {
+      const styleId = "lhWeatherCutinStyle";
+      if (document.getElementById(styleId)) return;
+
+      const styleEl = document.createElement("style");
+      styleEl.id = styleId;
+      styleEl.textContent = `
+        .lh-weather-ribbon-wrap {
+          position: fixed;
+          inset: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          pointer-events: none;
+          z-index: 9990;
+          overflow: hidden;
+        }
+
+        .lh-weather-ribbon {
+          width: 100%;
+          max-width: 100%;
+          padding: 14px 28px;
+          background: linear-gradient(
+            90deg,
+            rgba(18, 24, 38, 0.12) 0%,
+            rgba(18, 24, 38, 0.72) 18%,
+            rgba(18, 24, 38, 0.78) 82%,
+            rgba(18, 24, 38, 0.12) 100%
+          );
+          backdrop-filter: blur(4px);
+          border-top: 1px solid rgba(255, 255, 255, 0.22);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .lh-weather-ribbon-inner {
+          display: flex;
+          align-items: baseline;
+          justify-content: center;
+          gap: 12px;
+          flex-wrap: wrap;
+          color: #f8fafc;
+          will-change: transform, opacity;
+          animation: lhWeatherRibbonMotion var(--weather-cutin-ms, 1500ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        .lh-weather-ribbon-badge {
+          font-size: 0.78rem;
+          letter-spacing: 0.08em;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.16);
+          color: #e2e8f0;
+          white-space: nowrap;
+        }
+
+        .lh-weather-ribbon-msg {
+          font-size: 1.15rem;
+          font-weight: 700;
+          letter-spacing: 0.03em;
+          text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+        }
+
+        .lh-weather-ribbon-sub {
+          font-size: 0.85rem;
+          color: #cbd5e1;
+        }
+
+        /* 右から素早く現れ、中央付近でやや左へスライドし、左へ消える */
+        @keyframes lhWeatherRibbonMotion {
+          0% {
+            opacity: 0;
+            transform: translateX(36vw);
+          }
+          16% {
+            opacity: 1;
+            transform: translateX(3vw);
+          }
+          76% {
+            opacity: 1;
+            transform: translateX(-5vw);
+          }
+          100% {
+            opacity: 0;
+            transform: translateX(-38vw);
+          }
+        }
+      `;
+      document.head.appendChild(styleEl);
+      console.log("[ensureWeatherCutinStyle] 天気帯カットインCSSを注入しました");
+    }
+
+
+    // [MODIFIED] 半透明の天気帯にメッセージを右から出し、中央でやや左へスライドさせて左へ消す演出
     async function playWeatherCutin({
       title = "WEATHER",
       message = "",
       subText = "",
-      durationMs = 1150
+      durationMs = 1500
     }) {
       if (typeof ensureCutinLayer !== "function" || typeof waitCutinMs !== "function") {
         console.warn("[playWeatherCutin] カットイン基盤関数が見つかりません");
         return;
       }
 
+      ensureWeatherCutinStyle();
+
       const { backdrop, content } = ensureCutinLayer();
       const safeTitle = typeof escapeHtml === "function" ? escapeHtml(title) : String(title);
       const safeMessage = typeof escapeHtml === "function" ? escapeHtml(message) : String(message);
       const safeSubText = typeof escapeHtml === "function" ? escapeHtml(subText) : String(subText);
+      const totalMs = Math.max(600, Number(durationMs) || 1500);
 
-      console.log("[playWeatherCutin] 再生開始:", { title, message, subText, durationMs });
+      console.log("[playWeatherCutin] 帯演出再生開始:", {
+        title,
+        message,
+        subText,
+        durationMs: totalMs
+      });
 
       content.innerHTML = `
-        <div class="lh-trend-toast">
-          <div class="lh-trend-toast-label">${safeTitle}</div>
-          <div class="lh-trend-toast-main">${safeMessage}</div>
-          ${safeSubText ? `<div class="lh-trend-toast-pts">${safeSubText}</div>` : ""}
+        <div class="lh-weather-ribbon-wrap">
+          <div class="lh-weather-ribbon" style="--weather-cutin-ms:${totalMs}ms;">
+            <div class="lh-weather-ribbon-inner" style="--weather-cutin-ms:${totalMs}ms;">
+              <span class="lh-weather-ribbon-badge">${safeTitle}</span>
+              <span class="lh-weather-ribbon-msg">${safeMessage}</span>
+              ${safeSubText ? `<span class="lh-weather-ribbon-sub">${safeSubText}</span>` : ""}
+            </div>
+          </div>
         </div>
       `;
       backdrop.classList.add("is-open");
 
-      await waitCutinMs(durationMs);
+      await waitCutinMs(totalMs);
       backdrop.classList.remove("is-open");
       content.innerHTML = "";
-      await waitCutinMs(180);
+      await waitCutinMs(120);
 
-      console.log("[playWeatherCutin] 再生完了");
+      console.log("[playWeatherCutin] 帯演出再生完了");
     }
+
 
 
 
@@ -5814,8 +5924,66 @@ function getUsedCost(p) {
 
     render()
 
+// [NEW] 天気カットイン演出を確認するためのテスト再生関数
+async function previewWeatherCutin() {
+  const samplePatterns = [
+    {
+      title: "WEATHER CHANGE · 第2枠",
+      message: "☁️ 空が曇ってきた",
+      subText: "くもり（ダイス最大出目：5）",
+      durationMs: 1550
+    },
+    {
+      title: "WEATHER CHANGE · 第3枠",
+      message: "🌧️ 雨が降ってきた",
+      subText: "雨（ダイス最大出目：4）",
+      durationMs: 1550
+    },
+    {
+      title: "WEATHER CHANGE · 第4枠",
+      message: "☀️ 雲が晴れて日が差してきた",
+      subText: "晴れ（ダイス最大出目：6）",
+      durationMs: 1550
+    },
+    {
+      title: "WEATHER CHANGE · 第5枠",
+      message: "⛈️ 天候が荒れてきた",
+      subText: "荒天（ダイス最大出目：3）",
+      durationMs: 1550
+    }
+  ];
+
+  const rev = state?.liveReveal;
+  if (rev?.cutinPlaying) {
+    console.warn("[previewWeatherCutin] すでにカットイン再生中のためスキップしました");
+    return;
+  }
+
+  window.__weatherPreviewIdx = (Number(window.__weatherPreviewIdx) || 0) % samplePatterns.length;
+  const picked = samplePatterns[window.__weatherPreviewIdx];
+  window.__weatherPreviewIdx += 1;
+
+  console.log("[previewWeatherCutin] テスト再生を実行:", {
+    index: window.__weatherPreviewIdx - 1,
+    picked
+  });
+
+  if (rev) rev.cutinPlaying = true;
+  try {
+    await playWeatherCutin(picked);
+  } finally {
+    if (rev) rev.cutinPlaying = false;
+  }
+}
+
+// [NEW] 確認用ボタンのHTMLを返すヘルパー
+function renderWeatherCutinTestButton() {
+  return `<button type="button" onclick="previewWeatherCutin()">🌦️ 天気カットイン確認</button>`;
+}
+
+
 // [NEW] デバッグ用：カットイン（スキル発動 / トレンド通知）を単体呼び出しするフローティングバー
-/*
+
 function ensureCutinDebugBar() {
   if (document.getElementById("lhCutinDebugBar")) return;
 
@@ -5853,6 +6021,7 @@ function ensureCutinDebugBar() {
     <button type="button" id="lhDebugTrendCutinBtn" style="padding:4px 8px;border-radius:6px;cursor:pointer;">
       トレンドカットイン
     </button>
+    ${renderWeatherCutinTestButton()}
   `;
 
   document.body.appendChild(bar);
@@ -5887,7 +6056,9 @@ if (document.readyState === "loading") {
 } else {
   ensureCutinDebugBar();
 }
-*/
+
+
+
 
   </script>
 </body>
