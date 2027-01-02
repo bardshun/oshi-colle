@@ -278,7 +278,7 @@
   <header>
     <div class="brand">
       <span>🛠️ アイドルフェス・データ管理ツール</span>
-      <span class="brand-badge">ADMIN / MASTER BUILDER V1.5</span>
+      <span class="brand-badge">ADMIN / MASTER BUILDER V1.6</span>
     </div>
     <div class="toolbar">
       <button class="primary" onclick="importFromSupabase()">☁️ 本番DB（Supabase）から取込</button>
@@ -955,34 +955,56 @@
       `;
     }
 
-    // [NEW] スキルデータに deckCount と effects の既定値を補完するヘルパー
+    // [MODIFIED] ensureSkillEditableShape（tier を 1〜3 に正規化、未指定・不正値はデフォルト 2）
     function ensureSkillEditableShape(skill) {
       if (!skill) return null;
       if (!Number.isFinite(Number(skill.deckCount)) || Number(skill.deckCount) < 1) {
         skill.deckCount = 2;
       }
+      const tierNum = Number(skill.tier);
+      skill.tier = [1, 2, 3].includes(tierNum) ? tierNum : 2;
       if (!skill.effects || typeof skill.effects !== "object") {
         skill.effects = {};
       }
       return skill;
     }
 
-    // [NEW] スキルの基本項目（名前・山札枚数・説明文）を更新する
-    function updateSkillMetaField(skillId, key, value) {
-      const sk = ensureSkillEditableShape(
-        (masterData.skills || []).find((x) => String(x.id) === String(skillId))
-      );
-      if (!sk) return;
 
-      if (key === "deckCount") {
-        sk.deckCount = Math.max(1, Math.min(10, Number(value) || 1));
-      } else {
-        sk[key] = value;
+    // [MODIFIED] スキルの基本項目（名前・説明文・山札枚数・ランク tier）を更新する
+    function updateSkillMetaField(skillId, field, value) {
+      const sk = (masterData.skills || []).find((item) => item.id === skillId);
+      if (!sk) {
+        console.warn("[updateSkillMetaField] 対象スキルが見つかりません:", { skillId, field });
+        return;
       }
+      ensureSkillEditableShape(sk);
+
+      if (field === "name") {
+        sk.name = String(value ?? "");
+      } else if (field === "flavorDesc") {
+        sk.flavorDesc = String(value ?? "");
+      } else if (field === "deckCount") {
+        const parsedCount = Math.max(0, Math.min(20, Math.floor(Number(value) || 0)));
+        sk.deckCount = parsedCount;
+      } else if (field === "tier") {
+        const parsedTier = Number(value);
+        sk.tier = [1, 2, 3].includes(parsedTier) ? parsedTier : 2;
+      } else {
+        sk[field] = value;
+      }
+
+      console.log("[updateSkillMetaField] メタ項目を更新:", {
+        skillId,
+        field,
+        tier: sk.tier,
+        deckCount: sk.deckCount,
+        name: sk.name
+      });
 
       saveToStorage();
       render();
     }
+
 
     // [MODIFIED] 新規追加キー（ソロ/グループ/枠の各6項目）にも対応した updateSkillEffectParam
     function updateSkillEffectParam(skillId, paramKey, rawValue) {
@@ -1039,13 +1061,14 @@
     }
 
 
-    // [MODIFIED] 新規スキル追加時に flavorDesc（カード設定説明）を初期化
+    // [MODIFIED] addSkillCard（初期 tier: 2 を付与）
     function addSkillCard() {
       const id = `sk_custom_${Date.now()}`;
       masterData.skills.push({
         id,
         name: "新規スキル",
         flavorDesc: "",
+        tier: 2,
         deckCount: 2,
         instantDesc: "競りダイス +1",
         idolAttachDesc: "推し配置時ボーナス",
@@ -1056,9 +1079,11 @@
           slotFixedBonus: 1
         }
       });
+      console.log("[addSkillCard] 新規スキルを追加:", { id, tier: 2 });
       saveToStorage();
       render();
     }
+
 
 
     // [NEW] スキルカードの有効/無効を切り替える
@@ -1215,7 +1240,7 @@
       closeSkillJsonModal();
     }
 
-    // [NEW] モーダル内のJSONを検証・保存して画面へ反映する
+    // [MODIFIED] モーダル内のJSONを検証・保存して画面へ反映する（tier も正規化・保持）
     function saveSkillJsonModal() {
       const textarea = document.getElementById("skill-json-textarea");
       const errorEl = document.getElementById("skill-json-error");
@@ -1264,12 +1289,19 @@
         render();
       }
 
-      console.log("[saveSkillJsonModal] 保存完了:", { count: nextSkills.length });
+      const tierSummary = nextSkills.reduce((acc, sk) => {
+        const t = [1, 2, 3].includes(Number(sk.tier)) ? Number(sk.tier) : 2;
+        acc[`t${t}`] = (acc[`t${t}`] || 0) + 1;
+        return acc;
+      }, { t1: 0, t2: 0, t3: 0 });
+
+      console.log("[saveSkillJsonModal] 保存完了:", { count: nextSkills.length, tierSummary });
       closeSkillJsonModal();
       showSkillToast(`スキルカードを保存しました（${nextSkills.length}件）`);
     }
 
-    // [MODIFIED] スキルタブ描画（JSON表示ボタンを追加）
+
+    // [MODIFIED] renderSkillsTab（各カードにランク tier 1〜3 の選択UIを追加）
     function renderSkillsTab() {
       const skills = (masterData.skills || []).map((s) => ensureSkillEditableShape(s));
 
@@ -1277,6 +1309,15 @@
         if (sk.enabled === false) return sum;
         return sum + Math.max(0, Number(sk.deckCount) || 0);
       }, 0);
+
+      const renderTierOptions = (currentTier) => {
+        const t = [1, 2, 3].includes(Number(currentTier)) ? Number(currentTier) : 2;
+        return `
+          <option value="1" ${t === 1 ? "selected" : ""}>T1（ノーマル）</option>
+          <option value="2" ${t === 2 ? "selected" : ""}>T2（レア）</option>
+          <option value="3" ${t === 3 ? "selected" : ""}>T3（切り札）</option>
+        `;
+      };
 
       const renderAttrOptions = (currentVal) => `
         <option value="none" ${!currentVal ? "selected" : ""}>-</option>
@@ -1327,7 +1368,7 @@
               現在の山札合計枚数：<span class="ok">${totalDeckCount} 枚</span>
             </div>
             <p class="muted" style="margin:4px 0 0;">
-              各カードの山札枚数・出現確率と、ソロ・グループ・枠の効果を横並びで編集できます。
+              各カードの山札枚数・ランク（T1〜T3）・出現確率と、ソロ・グループ・枠の効果を横並びで編集できます。
             </p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -1342,6 +1383,7 @@
             const fx = sk.effects || {};
             const isEnabled = sk.enabled !== false;
             const deckCount = Math.max(0, Number(sk.deckCount) || 0);
+            const tier = [1, 2, 3].includes(Number(sk.tier)) ? Number(sk.tier) : 2;
             const probPct = isEnabled && totalDeckCount > 0
               ? ((deckCount / totalDeckCount) * 100).toFixed(1)
               : "0.0";
@@ -1408,7 +1450,17 @@
                     />
                   </div>
 
-                  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0; font-size:0.88em;">
+                  <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; font-size:0.88em;">
+                    <label style="display:flex; align-items:center; gap:4px;">
+                      <span class="muted">ランク</span>
+                      <select
+                        onchange="updateSkillMetaField('${sk.id}', 'tier', this.value)"
+                        style="padding:3px 4px; font-size:0.95em;"
+                      >
+                        ${renderTierOptions(tier)}
+                      </select>
+                    </label>
+
                     <label style="display:flex; align-items:center; gap:4px;">
                       <span class="muted">枚数</span>
                       <input
@@ -1417,10 +1469,11 @@
                         max="20"
                         value="${deckCount}"
                         onchange="updateSkillMetaField('${sk.id}', 'deckCount', this.value)"
-                        style="width:56px; padding:3px 4px; text-align:right;"
+                        style="width:52px; padding:3px 4px; text-align:right;"
                       />
                     </label>
                     <span class="tag" style="white-space:nowrap;">${probPct}%</span>
+
                     <label style="display:flex; align-items:center; gap:4px; margin-left:auto;">
                       <span class="muted">競りダイス</span>
                       <input
@@ -1431,7 +1484,7 @@
                         placeholder="0"
                         value="${fx.instantDiceBonus ?? ""}"
                         onchange="updateSkillEffectParam('${sk.id}', 'instantDiceBonus', this.value)"
-                        style="width:56px; padding:3px 4px; text-align:right;"
+                        style="width:52px; padding:3px 4px; text-align:right;"
                       />
                     </label>
                   </div>
@@ -1470,8 +1523,6 @@
         </div>
       `;
     }
-
-
 
 
 

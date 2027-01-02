@@ -1335,6 +1335,74 @@
       return typeof shuffleFn === "function" ? shuffleFn(deck) : deck;
     }
 
+    // [NEW] スキルカードの Tier 倍率を計算するヘルパー（1戦目・単発はフラット 1.0）
+    function getSkillTierWeightMultiplier(tier, options = {}) {
+      const normalizedTier = [1, 2, 3].includes(Number(tier)) ? Number(tier) : 2;
+      const liveIndex = Math.max(0, Math.floor(Number(options.liveIndex) || 0));
+      const totalLives = Math.max(1, Math.floor(Number(options.totalLives) || 1));
+
+      // 単発（totalLives <= 1）または 1戦目（liveIndex === 0）は全員フラット
+      if (totalLives <= 1 || liveIndex === 0) {
+        return 1.0;
+      }
+
+      // 2戦目以降：進行度（0〜1）と順位比（0=1位 〜 1=最下位）で重みを傾斜
+      const denom = Math.max(1, totalLives - 1);
+      const progress = Math.max(0, Math.min(1, liveIndex / denom));
+      const rankRatio = Math.max(0, Math.min(1, Number(options.rankRatio ?? 0.5)));
+
+      // 後半＋下位ほど Tier3 が伸び、Tier1 が抑えられる係数（-0.6 〜 +0.6 程度）
+      const tilt = (rankRatio - 0.5) * (0.4 + 0.8 * progress);
+
+      if (normalizedTier === 3) {
+        return Math.max(0.25, Number((1.0 + tilt * 1.4).toFixed(2)));
+      }
+      if (normalizedTier === 1) {
+        return Math.max(0.25, Number((1.0 - tilt * 1.2).toFixed(2)));
+      }
+      // Tier 2 は基準付近を維持しつつ微調整
+      return Math.max(0.4, Number((1.0 - tilt * 0.25).toFixed(2)));
+    }
+
+    // [NEW] 山札から tier × 枚数（または基本重み）で重み付き抽選するヘルパー
+    function drawWeightedSkillCard(pool, options = {}) {
+      if (!Array.isArray(pool) || pool.length === 0) {
+        console.warn("[drawWeightedSkillCard] 抽選対象の山札が空です");
+        return null;
+      }
+
+      const weightedEntries = pool.map((skill, idx) => {
+        const tier = [1, 2, 3].includes(Number(skill?.tier)) ? Number(skill.tier) : 2;
+        const baseCount = Math.max(1, Number(skill?.count ?? skill?.weight ?? 1) || 1);
+        const mult = getSkillTierWeightMultiplier(tier, options);
+        const finalWeight = Math.max(0.05, Number((baseCount * mult).toFixed(3)));
+        return { skill, idx, tier, baseCount, mult, finalWeight };
+      });
+
+      const totalWeight = weightedEntries.reduce((sum, item) => sum + item.finalWeight, 0);
+      let r = Math.random() * totalWeight;
+      let picked = weightedEntries[weightedEntries.length - 1];
+
+      for (const entry of weightedEntries) {
+        r -= entry.finalWeight;
+        if (r <= 0) {
+          picked = entry;
+          break;
+        }
+      }
+
+      console.log("[drawWeightedSkillCard] スキル重み付き抽選結果:", {
+        pickedId: picked.skill?.id || picked.skill?.name || `idx_${picked.idx}`,
+        tier: picked.tier,
+        mult: picked.mult,
+        finalWeight: picked.finalWeight,
+        totalWeight: Number(totalWeight.toFixed(3)),
+        options
+      });
+
+      return picked.skill;
+    }
+
 
     function addLog(msg) {
       if (!state) return;
