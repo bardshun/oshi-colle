@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.56 MASTER SYNC</span>
+      <span class="brand-badge">v4.57 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -1175,6 +1175,16 @@
       let groupDeck = shuffle(MASTER_DATA.groups);
       const skillDeck = createSkillDeckFromMaster(MASTER_DATA.skills, shuffle);
 
+      // 複数ライブ戦の進行情報があれば取得（未設定時は 1戦目/単発としてフラット抽選）
+      const liveIndex = Math.max(
+        0,
+        Math.floor(Number(setupConfig.liveIndex ?? state?.liveIndex ?? 0) || 0)
+      );
+      const totalLives = Math.max(
+        1,
+        Math.floor(Number(setupConfig.totalLives ?? state?.totalLives ?? 1) || 1)
+      );
+
       const perRound = Math.max(playerCount + 1, 3);
 
       // デッキ枚数が少ない場合でも配布・競り・残りピックで不足しないよう必要に応じて山札を補充
@@ -1199,13 +1209,45 @@
           draftIdols.push(idolDeck.pop());
         }
 
+        // 2戦目以降で既存の順位情報があれば rankRatio（0=1位 〜 1=最下位）を算出
+        let rankRatio = 0.5;
+        if (playerCount > 1 && liveIndex > 0 && Array.isArray(state?.players) && state.players[i]) {
+          const scores = state.players.map((p) => Number(p?.lastScore ?? p?.score ?? p?.result?.totalScore ?? 0));
+          const myScore = scores[i];
+          const higherCount = scores.filter((s) => s > myScore).length;
+          rankRatio = higherCount / Math.max(1, playerCount - 1);
+        }
+
         const skills = [];
         for (let k = 0; k < 3; k++) {
-          let baseSk = skillDeck.pop();
+          let baseSk = null;
+          if (skillDeck.length > 0 && typeof drawWeightedSkillCard === "function") {
+            const picked = drawWeightedSkillCard(skillDeck, {
+              liveIndex,
+              totalLives,
+              rankRatio
+            });
+            if (picked) {
+              const pickedIdx = skillDeck.indexOf(picked);
+              if (pickedIdx !== -1) {
+                skillDeck.splice(pickedIdx, 1);
+              } else {
+                skillDeck.pop();
+              }
+              baseSk = {
+                ...picked,
+                effects: { ...(picked.effects || {}) }
+              };
+            }
+          } else if (skillDeck.length > 0) {
+            baseSk = skillDeck.pop();
+          }
+
           if (!baseSk && MASTER_DATA.skills.length > 0) {
             const fallback = MASTER_DATA.skills[Math.floor(Math.random() * MASTER_DATA.skills.length)];
             baseSk = { ...fallback, effects: { ...(fallback.effects || {}) } };
           }
+
           if (baseSk) {
             skills.push({
               ...baseSk,
@@ -1252,6 +1294,8 @@
       console.log("[startGameFromSetup] 初期化パラメータ:", {
         playerCount,
         isSoloMode,
+        liveIndex,
+        totalLives,
         venueSize: commonVenue.size,
         maxSlots,
         budget: commonVenue.budget,
@@ -1269,6 +1313,8 @@
       state = {
         phase: 1,
         isSoloMode,
+        liveIndex,
+        totalLives,
         activePlayer: 0,
         passScreen: true,
         loserPickQueue: [],
@@ -1298,6 +1344,7 @@
       screen = "game";
       render();
     }
+
 
 
     // [NEW] ハコ設定から初期配布枚数と競り回数を取得（未指定時は既存ルール相当のフォールバック）
