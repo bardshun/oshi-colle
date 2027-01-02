@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.54 MASTER SYNC</span>
+      <span class="brand-badge">v4.55 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -4614,27 +4614,141 @@ function getUsedCost(p) {
       `;
     }
 
-    // [NEW] 1戦ずつモード / 複数ライブモードの切り替えハンドラ
+    // [NEW] 複数ライブ用のデフォルト計画（テーマ・ハコ・資金）をライブ回数分生成するヘルパー
+    function buildDefaultMultiSeriesPlans(count, baseTrendId, baseVenueId) {
+      const safeCount = Math.max(2, Math.min(5, Math.floor(Number(count) || 3)));
+      const trends = Array.isArray(MASTER_DATA?.trends) ? MASTER_DATA.trends : [];
+      const venues = Array.isArray(MASTER_DATA?.venues) ? MASTER_DATA.venues : [];
+
+      const fallbackTrendId = baseTrendId || trends[0]?.id || "";
+      const fallbackVenueId = baseVenueId || venues[0]?.id || "";
+
+      const plans = [];
+      for (let i = 0; i < safeCount; i++) {
+        const tItem = trends.length > 0 ? trends[i % trends.length] : null;
+        const vItem = venues.length > 0 ? venues[i % venues.length] : null;
+        plans.push({
+          round: i + 1,
+          trendId: (i === 0 && fallbackTrendId) ? fallbackTrendId : (tItem?.id || fallbackTrendId),
+          venueId: (i === 0 && fallbackVenueId) ? fallbackVenueId : (vItem?.id || fallbackVenueId)
+        });
+      }
+
+      console.log("[buildDefaultMultiSeriesPlans] デフォルト連戦計画を生成:", {
+        safeCount,
+        plans
+      });
+      return plans;
+    }
+
+    // [NEW] 現在の複数ライブ計画配列を取得・正規化するヘルパー
+    function ensureMultiSeriesConfig() {
+      const count = Math.max(2, Math.min(5, Math.floor(Number(setupConfig.seriesCount) || 3)));
+      setupConfig.seriesCount = count;
+
+      if (!Array.isArray(setupConfig.multiSeriesPlans) || setupConfig.multiSeriesPlans.length !== count) {
+        const existing = Array.isArray(setupConfig.multiSeriesPlans) ? setupConfig.multiSeriesPlans : [];
+        const defaults = buildDefaultMultiSeriesPlans(count, setupConfig.trendId, setupConfig.venueId);
+        setupConfig.multiSeriesPlans = defaults.map((def, idx) => ({
+          round: idx + 1,
+          trendId: existing[idx]?.trendId || def.trendId,
+          venueId: existing[idx]?.venueId || def.venueId
+        }));
+      }
+
+      const fundNum = Number(setupConfig.multiSeriesFunds);
+      if (!Number.isFinite(fundNum) || fundNum < 0) {
+        setupConfig.multiSeriesFunds = 100;
+      }
+
+      return {
+        seriesCount: setupConfig.seriesCount,
+        plans: setupConfig.multiSeriesPlans,
+        funds: setupConfig.multiSeriesFunds
+      };
+    }
+
+    // [MODIFIED] 1戦ずつモード / 複数ライブモードの切り替えハンドラ（複数ライブ時のデフォルト設定を初期化）
     function setSetupSeriesMode(mode) {
       const normalized = mode === "multi" ? "multi" : "single";
       setupConfig.seriesMode = normalized;
-      if (normalized === "multi" && !(Number(setupConfig.seriesCount) >= 2)) {
-        setupConfig.seriesCount = 3;
+      if (normalized === "multi") {
+        ensureMultiSeriesConfig();
       }
       console.log("[setSetupSeriesMode] モード更新:", {
         seriesMode: setupConfig.seriesMode,
-        seriesCount: setupConfig.seriesCount || 1
+        seriesCount: setupConfig.seriesCount,
+        multiSeriesFunds: setupConfig.multiSeriesFunds,
+        multiSeriesPlansCount: setupConfig.multiSeriesPlans?.length || 0
       });
       if (typeof render === "function") render();
     }
 
-    // [NEW] 複数ライブモード時のライブ回数更新ハンドラ
+    // [MODIFIED] 複数ライブモード時のライブ回数更新ハンドラ（2〜5戦、既存選択を活かしつつ長さを調整）
     function setSetupSeriesCount(count) {
-      const parsed = Math.max(2, Math.min(10, Math.floor(Number(count) || 3)));
+      const parsed = Math.max(2, Math.min(5, Math.floor(Number(count) || 3)));
+      const prevPlans = Array.isArray(setupConfig.multiSeriesPlans) ? setupConfig.multiSeriesPlans : [];
+      const defaults = buildDefaultMultiSeriesPlans(parsed, setupConfig.trendId, setupConfig.venueId);
+
       setupConfig.seriesCount = parsed;
-      console.log("[setSetupSeriesCount] ライブ回数更新:", { seriesCount: setupConfig.seriesCount });
+      setupConfig.multiSeriesPlans = defaults.map((def, idx) => ({
+        round: idx + 1,
+        trendId: prevPlans[idx]?.trendId || def.trendId,
+        venueId: prevPlans[idx]?.venueId || def.venueId
+      }));
+
+      console.log("[setSetupSeriesCount] ライブ回数更新:", {
+        seriesCount: setupConfig.seriesCount,
+        multiSeriesPlans: setupConfig.multiSeriesPlans
+      });
       if (typeof render === "function") render();
     }
+
+    // [NEW] 複数ライブモードの特定ライブ（0始まり index）のテーマを更新
+    function setMultiSeriesTrend(roundIdx, trendId) {
+      const { plans } = ensureMultiSeriesConfig();
+      const idx = Math.max(0, Math.min(plans.length - 1, Math.floor(Number(roundIdx) || 0)));
+      plans[idx] = {
+        ...plans[idx],
+        round: idx + 1,
+        trendId
+      };
+      console.log("[setMultiSeriesTrend] 連戦テーマ更新:", {
+        round: idx + 1,
+        trendId,
+        plans
+      });
+      if (typeof render === "function") render();
+    }
+
+    // [NEW] 複数ライブモードの特定ライブ（0始まり index）のライブハウスを更新
+    function setMultiSeriesVenue(roundIdx, venueId) {
+      const { plans } = ensureMultiSeriesConfig();
+      const idx = Math.max(0, Math.min(plans.length - 1, Math.floor(Number(roundIdx) || 0)));
+      plans[idx] = {
+        ...plans[idx],
+        round: idx + 1,
+        venueId
+      };
+      console.log("[setMultiSeriesVenue] 連戦ハコ更新:", {
+        round: idx + 1,
+        venueId,
+        plans
+      });
+      if (typeof render === "function") render();
+    }
+
+    // [NEW] 複数ライブモードの資金設定を更新（ゲーム反映は後続で追加）
+    function setMultiSeriesFunds(val) {
+      const num = Number(val);
+      const clamped = Number.isFinite(num) ? Math.max(0, Math.min(9999, Math.floor(num))) : 100;
+      setupConfig.multiSeriesFunds = clamped;
+      console.log("[setMultiSeriesFunds] 複数ライブ資金設定を更新（未反映土台）:", {
+        multiSeriesFunds: setupConfig.multiSeriesFunds
+      });
+      if (typeof render === "function") render();
+    }
+
 
     // [NEW] 客層割合システムのON/OFF切り替えハンドラ
     function setSetupAudienceEnabled(enabled) {
