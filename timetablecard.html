@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.55 MASTER SYNC</span>
+      <span class="brand-badge">v4.56 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -4773,8 +4773,7 @@ function getUsedCost(p) {
       if (typeof render === "function") render();
     }
 
-
-    // [MODIFIED] renderSetupScreen（1戦ずつ/複数ライブ選択枠、客層・天気設定枠を追加）
+    // [MODIFIED] renderSetupScreen（1戦ずつは既存維持、複数ライブ時は2〜5戦選択・連戦分のテーマ＆ハコ一括設定・資金設定枠を追加）
     function renderSetupScreen() {
       const selectedTrend = MASTER_DATA.trends.find((t) => t.id === setupConfig.trendId) || MASTER_DATA.trends[0];
       const selectedVenue = MASTER_DATA.venues.find((v) => v.id === setupConfig.venueId) || MASTER_DATA.venues[0];
@@ -4786,7 +4785,11 @@ function getUsedCost(p) {
         : (selectedVenue.size === "小" ? 2 : 3);
 
       const seriesMode = setupConfig.seriesMode === "multi" ? "multi" : "single";
-      const seriesCount = Math.max(2, Math.min(10, Math.floor(Number(setupConfig.seriesCount) || 3)));
+      const multiCfg = ensureMultiSeriesConfig();
+      const seriesCount = multiCfg.seriesCount;
+      const multiPlans = multiCfg.plans;
+      const multiFunds = multiCfg.funds;
+
       const audienceEnabled = setupConfig.audienceEnabled !== undefined ? Boolean(setupConfig.audienceEnabled) : true;
       const audienceMaxBonusPt = Number.isFinite(Number(setupConfig.audienceMaxBonusPt))
         ? Number(setupConfig.audienceMaxBonusPt)
@@ -4802,13 +4805,14 @@ function getUsedCost(p) {
 
       const liveFormatOptions = [
         { id: "single", label: "1戦ずつモード", sub: "単発ライブで完結" },
-        { id: "multi", label: "複数ライブモード", sub: "連戦・ツアー構成（準備中枠）" }
+        { id: "multi", label: "複数ライブモード", sub: "連戦ごとのテーマ・ハコ・資金を設定" }
       ];
 
       console.log("[renderSetupScreen] 設定画面描画:", {
         playerCount: setupConfig.playerCount,
         seriesMode,
         seriesCount,
+        multiFunds,
         audienceEnabled,
         audienceMaxBonusPt,
         weatherEnabled
@@ -4856,54 +4860,122 @@ function getUsedCost(p) {
               </button>
             `).join("")}
           </div>
+
           ${seriesMode === "multi" ? `
-            <div class="item-card" style="padding:12px; margin-bottom:18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-              <div>
-                <strong>複数ライブ設定（連戦枠）</strong>
-                <div class="muted" style="font-size:0.8rem;">※ 現在は設定値保持の土台です。1戦ごとの進行は通常通り開始されます。</div>
+            <div class="item-card" style="padding:14px; margin-bottom:18px; border-color:var(--accent);">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;">
+                <div>
+                  <strong>🗓️ 複数ライブ設定（${seriesCount}連戦・デフォルト設定済み）</strong>
+                  <div class="muted" style="font-size:0.8rem;">変更しなくてもそのまま開始できます。必要に応じて各戦のテーマ・ハコ・資金を調整してください。</div>
+                </div>
+
+                <div style="display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+                  <label style="display:flex; align-items:center; gap:6px; font-size:0.88rem;">
+                    <span class="muted">ライブ数：</span>
+                    <select onchange="setSetupSeriesCount(this.value)">
+                      ${[2, 3, 4, 5].map((cnt) => `
+                        <option value="${cnt}" ${seriesCount === cnt ? "selected" : ""}>${cnt}戦</option>
+                      `).join("")}
+                    </select>
+                  </label>
+
+                  <label style="display:flex; align-items:center; gap:6px; font-size:0.88rem;">
+                    <span class="muted">💰 連戦資金：</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="9999"
+                      step="10"
+                      value="${multiFunds}"
+                      onchange="setMultiSeriesFunds(this.value)"
+                      style="width:92px;"
+                    />
+                    <span class="muted">pt</span>
+                  </label>
+                </div>
               </div>
-              <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem;">
-                <span class="muted">予定ライブ回数：</span>
-                <select onchange="setSetupSeriesCount(this.value)">
-                  ${[2, 3, 4, 5].map((cnt) => `
-                    <option value="${cnt}" ${seriesCount === cnt ? "selected" : ""}>${cnt}連戦</option>
+
+              <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+                <span class="muted" style="font-size:0.78rem; align-self:center;">資金プリセット：</span>
+                ${[50, 100, 150, 200].map((preset) => `
+                  <button
+                    type="button"
+                    class="${multiFunds === preset ? "active-pill" : ""}"
+                    style="padding:3px 9px; font-size:0.78rem;"
+                    onclick="setMultiSeriesFunds(${preset})"
+                  >${preset}pt</button>
+                `).join("")}
+                <span class="muted" style="font-size:0.76rem; align-self:center;">（※ゲーム進行への反映は後続で追加）</span>
+              </div>
+
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;">
+                ${multiPlans.map((pl, idx) => {
+                  const pTrend = MASTER_DATA.trends.find((t) => t.id === pl.trendId) || MASTER_DATA.trends[0];
+                  const pVenue = MASTER_DATA.venues.find((v) => v.id === pl.venueId) || MASTER_DATA.venues[0];
+                  return `
+                    <div class="item-card" style="background:var(--bg); padding:10px; gap:8px;">
+                      <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <strong>第${idx + 1}戦</strong>
+                        <span class="tag">[${pVenue.size}箱 / ${pVenue.maxSlots}枠]</span>
+                      </div>
+
+                      <label style="display:flex; flex-direction:column; gap:4px; font-size:0.8rem;">
+                        <span class="muted">テーマ</span>
+                        <select onchange="setMultiSeriesTrend(${idx}, this.value)">
+                          ${MASTER_DATA.trends.map((tr) => `
+                            <option value="${tr.id}" ${tr.id === pTrend.id ? "selected" : ""}>${tr.name}</option>
+                          `).join("")}
+                        </select>
+                      </label>
+
+                      <label style="display:flex; flex-direction:column; gap:4px; font-size:0.8rem;">
+                        <span class="muted">ライブハウス</span>
+                        <select onchange="setMultiSeriesVenue(${idx}, this.value)">
+                          ${MASTER_DATA.venues.map((v) => `
+                            <option value="${v.id}" ${v.id === pVenue.id ? "selected" : ""}>
+                              ${v.name}（${v.size}箱 / ${v.maxSlots}枠 / 予算${v.budget}）
+                            </option>
+                          `).join("")}
+                        </select>
+                      </label>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          ` : `
+            <div class="two-col" style="margin-bottom:18px;">
+              <div class="item-card">
+                <label class="muted">2. 本日のテーマ（トレンド）</label>
+                <select onchange="setSetupTrend(this.value)">
+                  ${MASTER_DATA.trends.map((tr) => `
+                    <option value="${tr.id}" ${tr.id === selectedTrend.id ? "selected" : ""}>
+                      ${tr.name}
+                    </option>
                   `).join("")}
                 </select>
-              </label>
-            </div>
-          ` : ""}
+                <div style="margin-top:6px;"><strong>${selectedTrend.name}</strong></div>
+                <div class="muted">${selectedTrend.desc}</div>
+              </div>
 
-          <div class="two-col" style="margin-bottom:18px;">
-            <div class="item-card">
-              <label class="muted">2. 本日のテーマ（トレンド）</label>
-              <select onchange="setSetupTrend(this.value)">
-                ${MASTER_DATA.trends.map((tr) => `
-                  <option value="${tr.id}" ${tr.id === selectedTrend.id ? "selected" : ""}>
-                    ${tr.name}
-                  </option>
-                `).join("")}
-              </select>
-              <div style="margin-top:6px;"><strong>${selectedTrend.name}</strong></div>
-              <div class="muted">${selectedTrend.desc}</div>
-            </div>
-
-            <div class="item-card">
-              <label class="muted">3. 本日のライブハウス（共通ハコ）</label>
-              <select onchange="setSetupVenue(this.value)">
-                ${MASTER_DATA.venues.map((v) => `
-                  <option value="${v.id}" ${v.id === selectedVenue.id ? "selected" : ""}>
-                    ${v.name}（${v.size}箱 / ${v.maxSlots}枠 / 予算${v.budget}）
-                  </option>
-                `).join("")}
-              </select>
-              <div style="margin-top:6px;"><strong>${selectedVenue.name}</strong> <span class="tag">[${selectedVenue.size}箱]</span></div>
-              <div class="status-strip" style="margin-top:4px; padding:8px 10px;">
-                <div>最大枠：<strong>${selectedVenue.maxSlots}枠</strong></div>
-                <div>予算：<strong>${selectedVenue.budget}pt</strong></div>
-                <div>初期配布：<strong>${expectedInitCount}枚</strong>${expectedAuctionRounds > 0 ? ` / 競り<strong>${expectedAuctionRounds}回</strong>` : ""}</div>
+              <div class="item-card">
+                <label class="muted">3. 本日のライブハウス（共通ハコ）</label>
+                <select onchange="setSetupVenue(this.value)">
+                  ${MASTER_DATA.venues.map((v) => `
+                    <option value="${v.id}" ${v.id === selectedVenue.id ? "selected" : ""}>
+                      ${v.name}（${v.size}箱 / ${v.maxSlots}枠 / 予算${v.budget}）
+                    </option>
+                  `).join("")}
+                </select>
+                <div style="margin-top:6px;"><strong>${selectedVenue.name}</strong> <span class="tag">[${selectedVenue.size}箱]</span></div>
+                <div class="status-strip" style="margin-top:4px; padding:8px 10px;">
+                  <div>最大枠：<strong>${selectedVenue.maxSlots}枠</strong></div>
+                  <div>予算：<strong>${selectedVenue.budget}pt</strong></div>
+                  <div>初期配布：<strong>${expectedInitCount}枚</strong>${expectedAuctionRounds > 0 ? ` / 競り<strong>${expectedAuctionRounds}回</strong>` : ""}</div>
+                </div>
               </div>
             </div>
-          </div>
+          `}
 
           <h3 class="card-title" style="margin-bottom:8px;">4. 客層・天気オプション</h3>
           <div class="two-col" style="margin-bottom:18px;">
@@ -4968,7 +5040,6 @@ function getUsedCost(p) {
         </div>
       `;
     }
-
 
 
     // [MODIFIED] 配布された推し候補を大カード（lg）で描画し、全体スペックを確認しながら選べるようにする
