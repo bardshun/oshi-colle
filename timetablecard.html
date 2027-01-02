@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.53 MASTER SYNC</span>
+      <span class="brand-badge">v4.54 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -4614,7 +4614,53 @@ function getUsedCost(p) {
       `;
     }
 
-        // [MODIFIED] ハコ選択・条件表示からキャパ上限を削除し、初期配布グループ数を表示
+    // [NEW] 1戦ずつモード / 複数ライブモードの切り替えハンドラ
+    function setSetupSeriesMode(mode) {
+      const normalized = mode === "multi" ? "multi" : "single";
+      setupConfig.seriesMode = normalized;
+      if (normalized === "multi" && !(Number(setupConfig.seriesCount) >= 2)) {
+        setupConfig.seriesCount = 3;
+      }
+      console.log("[setSetupSeriesMode] モード更新:", {
+        seriesMode: setupConfig.seriesMode,
+        seriesCount: setupConfig.seriesCount || 1
+      });
+      if (typeof render === "function") render();
+    }
+
+    // [NEW] 複数ライブモード時のライブ回数更新ハンドラ
+    function setSetupSeriesCount(count) {
+      const parsed = Math.max(2, Math.min(10, Math.floor(Number(count) || 3)));
+      setupConfig.seriesCount = parsed;
+      console.log("[setSetupSeriesCount] ライブ回数更新:", { seriesCount: setupConfig.seriesCount });
+      if (typeof render === "function") render();
+    }
+
+    // [NEW] 客層割合システムのON/OFF切り替えハンドラ
+    function setSetupAudienceEnabled(enabled) {
+      setupConfig.audienceEnabled = Boolean(enabled);
+      console.log("[setSetupAudienceEnabled] 客層設定更新:", { audienceEnabled: setupConfig.audienceEnabled });
+      if (typeof render === "function") render();
+    }
+
+    // [NEW] 客層最大ボーナスPtの更新ハンドラ
+    function setSetupAudienceMaxBonusPt(val) {
+      const num = Number(val);
+      const clamped = Number.isFinite(num) ? Math.max(0, Math.min(20, Number(num.toFixed(1)))) : 4;
+      setupConfig.audienceMaxBonusPt = clamped;
+      console.log("[setSetupAudienceMaxBonusPt] 客層最大Pt更新:", { audienceMaxBonusPt: setupConfig.audienceMaxBonusPt });
+      if (typeof render === "function") render();
+    }
+
+    // [NEW] 枠ごとの天気予報システムのON/OFF切り替えハンドラ
+    function setSetupWeatherEnabled(enabled) {
+      setupConfig.weatherEnabled = Boolean(enabled);
+      console.log("[setSetupWeatherEnabled] 天気設定更新:", { weatherEnabled: setupConfig.weatherEnabled });
+      if (typeof render === "function") render();
+    }
+
+
+    // [MODIFIED] renderSetupScreen（1戦ずつ/複数ライブ選択枠、客層・天気設定枠を追加）
     function renderSetupScreen() {
       const selectedTrend = MASTER_DATA.trends.find((t) => t.id === setupConfig.trendId) || MASTER_DATA.trends[0];
       const selectedVenue = MASTER_DATA.venues.find((v) => v.id === setupConfig.venueId) || MASTER_DATA.venues[0];
@@ -4625,12 +4671,34 @@ function getUsedCost(p) {
         ? 0
         : (selectedVenue.size === "小" ? 2 : 3);
 
+      const seriesMode = setupConfig.seriesMode === "multi" ? "multi" : "single";
+      const seriesCount = Math.max(2, Math.min(10, Math.floor(Number(setupConfig.seriesCount) || 3)));
+      const audienceEnabled = setupConfig.audienceEnabled !== undefined ? Boolean(setupConfig.audienceEnabled) : true;
+      const audienceMaxBonusPt = Number.isFinite(Number(setupConfig.audienceMaxBonusPt))
+        ? Number(setupConfig.audienceMaxBonusPt)
+        : 4;
+      const weatherEnabled = setupConfig.weatherEnabled !== undefined ? Boolean(setupConfig.weatherEnabled) : true;
+
       const modeOptions = [
         { count: 1, label: "1人用モード", sub: "スコア試算・単体構築" },
         { count: 2, label: "2人対戦", sub: "1台パス＆スルー" },
         { count: 3, label: "3人対戦", sub: "おすすめ標準人数" },
         { count: 4, label: "4人対戦", sub: "混戦・競り重視" }
       ];
+
+      const liveFormatOptions = [
+        { id: "single", label: "1戦ずつモード", sub: "単発ライブで完結" },
+        { id: "multi", label: "複数ライブモード", sub: "連戦・ツアー構成（準備中枠）" }
+      ];
+
+      console.log("[renderSetupScreen] 設定画面描画:", {
+        playerCount: setupConfig.playerCount,
+        seriesMode,
+        seriesCount,
+        audienceEnabled,
+        audienceMaxBonusPt,
+        weatherEnabled
+      });
 
       return `
         <div class="card">
@@ -4660,6 +4728,36 @@ function getUsedCost(p) {
               </button>
             `).join("")}
           </div>
+
+          <h3 class="card-title" style="margin-bottom:8px;">1-2. ライブ進行形式（1戦ずつ / 複数ライブ）</h3>
+          <div class="mode-grid" style="margin-bottom:18px;">
+            ${liveFormatOptions.map((fmt) => `
+              <button
+                type="button"
+                class="mode-btn ${seriesMode === fmt.id ? "selected" : ""}"
+                onclick="setSetupSeriesMode('${fmt.id}')"
+              >
+                <div>${fmt.label}</div>
+                <div class="muted" style="font-size:0.78rem; font-weight:400;">${fmt.sub}</div>
+              </button>
+            `).join("")}
+          </div>
+          ${seriesMode === "multi" ? `
+            <div class="item-card" style="padding:12px; margin-bottom:18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+              <div>
+                <strong>複数ライブ設定（連戦枠）</strong>
+                <div class="muted" style="font-size:0.8rem;">※ 現在は設定値保持の土台です。1戦ごとの進行は通常通り開始されます。</div>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem;">
+                <span class="muted">予定ライブ回数：</span>
+                <select onchange="setSetupSeriesCount(this.value)">
+                  ${[2, 3, 4, 5].map((cnt) => `
+                    <option value="${cnt}" ${seriesCount === cnt ? "selected" : ""}>${cnt}連戦</option>
+                  `).join("")}
+                </select>
+              </label>
+            </div>
+          ` : ""}
 
           <div class="two-col" style="margin-bottom:18px;">
             <div class="item-card">
@@ -4693,6 +4791,60 @@ function getUsedCost(p) {
             </div>
           </div>
 
+          <h3 class="card-title" style="margin-bottom:8px;">4. 客層・天気オプション</h3>
+          <div class="two-col" style="margin-bottom:18px;">
+            <div class="item-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong>👥 客層割合ボーナス</strong>
+                <label style="display:flex; align-items:center; gap:6px; font-size:0.88rem; cursor:pointer;">
+                  <input
+                    type="checkbox"
+                    ${audienceEnabled ? "checked" : ""}
+                    onchange="setSetupAudienceEnabled(this.checked)"
+                  />
+                  <span>有効にする</span>
+                </label>
+              </div>
+              <div class="muted" style="font-size:0.82rem; margin-top:4px;">
+                属性ごとの客層割合に応じて枠スコアにボーナスPtを加算します。
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; margin-top:10px; font-size:0.85rem;">
+                <span class="muted">最大ボーナスPt基準：</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="20"
+                  step="0.5"
+                  value="${audienceMaxBonusPt}"
+                  ${audienceEnabled ? "" : "disabled"}
+                  onchange="setSetupAudienceMaxBonusPt(this.value)"
+                  style="width:84px;"
+                />
+                <span class="muted">pt</span>
+              </label>
+            </div>
+
+            <div class="item-card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <strong>🌤️ 枠ごとの天気予報（ダイス上限）</strong>
+                <label style="display:flex; align-items:center; gap:6px; font-size:0.88rem; cursor:pointer;">
+                  <input
+                    type="checkbox"
+                    ${weatherEnabled ? "checked" : ""}
+                    onchange="setSetupWeatherEnabled(this.checked)"
+                  />
+                  <span>有効にする</span>
+                </label>
+              </div>
+              <div class="muted" style="font-size:0.82rem; margin-top:4px;">
+                天気予報をもとに枠ごとの天気が移り変わり、ダイスの最大出目（maxDie）に影響します。
+              </div>
+              <div style="margin-top:10px; font-size:0.82rem;">
+                現在の状態：<strong>${weatherEnabled ? "ON（枠ごとに天気抽選・変化時カットイン）" : "OFF（天気制限なし・上限6）"}</strong>
+              </div>
+            </div>
+          </div>
+
           <div style="display:flex; justify-content:flex-end; gap:10px;">
             <button onclick="goTitle()">戻る</button>
             <button class="primary" style="padding:10px 24px;" onclick="startGameFromSetup()">
@@ -4702,6 +4854,7 @@ function getUsedCost(p) {
         </div>
       `;
     }
+
 
 
     // [MODIFIED] 配布された推し候補を大カード（lg）で描画し、全体スペックを確認しながら選べるようにする
