@@ -622,7 +622,7 @@
   <header>
     <div class="brand">
       <span>🎤 アイドルフェス・プロデューサー</span>
-      <span class="brand-badge">v4.51 MASTER SYNC</span>
+      <span class="brand-badge">v4.52 MASTER SYNC</span>
     </div>
     <div class="top-controls">
       <button onclick="goTitle()">🏠 タイトルへ</button>
@@ -3796,7 +3796,41 @@ function getUsedCost(p) {
       await waitCutinMs(200);
     }
 
-    // [NEW] 天気帯カットイン用CSSを一度だけページへ注入するヘルパー
+    // [NEW] 天気ごとの帯カラーテーマ定義（半透明ベースにわずかな色味差をつける）
+    const WEATHER_RIBBON_THEMES = {
+      sunny: {
+        ribbonBg:
+          "linear-gradient(90deg, rgba(120, 82, 18, 0.14) 0%, rgba(146, 98, 20, 0.72) 18%, rgba(132, 88, 18, 0.78) 82%, rgba(120, 82, 18, 0.14) 100%)",
+        borderColor: "rgba(253, 224, 71, 0.34)",
+        badgeBg: "rgba(250, 204, 21, 0.22)"
+      },
+      cloudy: {
+        ribbonBg:
+          "linear-gradient(90deg, rgba(51, 65, 85, 0.14) 0%, rgba(65, 80, 102, 0.74) 18%, rgba(55, 69, 89, 0.80) 82%, rgba(51, 65, 85, 0.14) 100%)",
+        borderColor: "rgba(203, 213, 225, 0.28)",
+        badgeBg: "rgba(226, 232, 240, 0.18)"
+      },
+      rainy: {
+        ribbonBg:
+          "linear-gradient(90deg, rgba(23, 52, 92, 0.16) 0%, rgba(28, 66, 118, 0.76) 18%, rgba(24, 58, 104, 0.82) 82%, rgba(23, 52, 92, 0.16) 100%)",
+        borderColor: "rgba(125, 211, 252, 0.32)",
+        badgeBg: "rgba(56, 189, 248, 0.20)"
+      },
+      stormy: {
+        ribbonBg:
+          "linear-gradient(90deg, rgba(58, 28, 78, 0.18) 0%, rgba(74, 35, 98, 0.78) 18%, rgba(62, 30, 84, 0.84) 82%, rgba(58, 28, 78, 0.18) 100%)",
+        borderColor: "rgba(216, 180, 254, 0.34)",
+        badgeBg: "rgba(192, 132, 252, 0.22)"
+      },
+      default: {
+        ribbonBg:
+          "linear-gradient(90deg, rgba(18, 24, 38, 0.12) 0%, rgba(18, 24, 38, 0.72) 18%, rgba(18, 24, 38, 0.78) 82%, rgba(18, 24, 38, 0.12) 100%)",
+        borderColor: "rgba(255, 255, 255, 0.22)",
+        badgeBg: "rgba(255, 255, 255, 0.16)"
+      }
+    };
+
+    // [MODIFIED] 天気帯カットイン用CSS（天気別カラー変数に対応）
     function ensureWeatherCutinStyle() {
       const styleId = "lhWeatherCutinStyle";
       if (document.getElementById(styleId)) return;
@@ -3819,16 +3853,19 @@ function getUsedCost(p) {
           width: 100%;
           max-width: 100%;
           padding: 14px 28px;
-          background: linear-gradient(
-            90deg,
-            rgba(18, 24, 38, 0.12) 0%,
-            rgba(18, 24, 38, 0.72) 18%,
-            rgba(18, 24, 38, 0.78) 82%,
-            rgba(18, 24, 38, 0.12) 100%
+          background: var(
+            --weather-ribbon-bg,
+            linear-gradient(
+              90deg,
+              rgba(18, 24, 38, 0.12) 0%,
+              rgba(18, 24, 38, 0.72) 18%,
+              rgba(18, 24, 38, 0.78) 82%,
+              rgba(18, 24, 38, 0.12) 100%
+            )
           );
           backdrop-filter: blur(4px);
-          border-top: 1px solid rgba(255, 255, 255, 0.22);
-          border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+          border-top: 1px solid var(--weather-ribbon-border, rgba(255, 255, 255, 0.22));
+          border-bottom: 1px solid var(--weather-ribbon-border, rgba(255, 255, 255, 0.22));
           box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
           display: flex;
           align-items: center;
@@ -3851,7 +3888,7 @@ function getUsedCost(p) {
           letter-spacing: 0.08em;
           padding: 2px 8px;
           border-radius: 999px;
-          background: rgba(255, 255, 255, 0.16);
+          background: var(--weather-ribbon-badge-bg, rgba(255, 255, 255, 0.16));
           color: #e2e8f0;
           white-space: nowrap;
         }
@@ -3868,7 +3905,6 @@ function getUsedCost(p) {
           color: #cbd5e1;
         }
 
-        /* 右から素早く現れ、中央付近でやや左へスライドし、左へ消える */
         @keyframes lhWeatherRibbonMotion {
           0% {
             opacity: 0;
@@ -3889,7 +3925,7 @@ function getUsedCost(p) {
         }
       `;
       document.head.appendChild(styleEl);
-      console.log("[ensureWeatherCutinStyle] 天気帯カットインCSSを注入しました");
+      console.log("[ensureWeatherCutinStyle] 天気帯カットインCSS（テーマ変数対応）を注入しました");
     }
 
 
@@ -5924,28 +5960,32 @@ function getUsedCost(p) {
 
     render()
 
-// [NEW] 天気カットイン演出を確認するためのテスト再生関数
+// [MODIFIED] 天気カットイン演出を確認するためのテスト再生関数（各天気の色味を順に表示）
 async function previewWeatherCutin() {
   const samplePatterns = [
     {
+      weatherId: "cloudy",
       title: "WEATHER CHANGE · 第2枠",
       message: "☁️ 空が曇ってきた",
       subText: "くもり（ダイス最大出目：5）",
       durationMs: 1550
     },
     {
+      weatherId: "rainy",
       title: "WEATHER CHANGE · 第3枠",
       message: "🌧️ 雨が降ってきた",
       subText: "雨（ダイス最大出目：4）",
       durationMs: 1550
     },
     {
+      weatherId: "sunny",
       title: "WEATHER CHANGE · 第4枠",
       message: "☀️ 雲が晴れて日が差してきた",
       subText: "晴れ（ダイス最大出目：6）",
       durationMs: 1550
     },
     {
+      weatherId: "stormy",
       title: "WEATHER CHANGE · 第5枠",
       message: "⛈️ 天候が荒れてきた",
       subText: "荒天（ダイス最大出目：3）",
@@ -5975,6 +6015,7 @@ async function previewWeatherCutin() {
     if (rev) rev.cutinPlaying = false;
   }
 }
+
 
 // [NEW] 確認用ボタンのHTMLを返すヘルパー
 function renderWeatherCutinTestButton() {
